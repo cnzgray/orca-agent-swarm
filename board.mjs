@@ -179,6 +179,39 @@ function registration(row) {
   }
 }
 
+// Only the first line of a verified handoff may describe a relay. Never
+// search arbitrary text or use the declaration as evidence of authorization.
+const directivePrefix = "agent-swarm:directive ";
+function directive(row) {
+  if (row.type !== "handoff" || !row.body.startsWith(directivePrefix)) return;
+  const end = row.body.indexOf("\n");
+  if (end < 0) return;
+  const body = row.body.slice(end + 1);
+  if (!body.trim()) return;
+  const line = row.body.slice(directivePrefix.length, end).replace(/\r$/, "");
+  try {
+    const value = JSON.parse(line);
+    if (!value || Object.keys(value).length !== 2) return;
+    const { id, summary } = value;
+    if (
+      typeof id !== "string" ||
+      !/^[a-zA-Z0-9_-]{1,64}$/.test(id) ||
+      typeof summary !== "string" ||
+      summary.length > 320 ||
+      !summary.trim() ||
+      [...summary].length > 160 ||
+      /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(summary)
+    )
+      return;
+    // JSON.parse silently accepts duplicate keys. Two string fields have
+    // exactly two colons outside quoted strings.
+    if (line.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length !== 3) return;
+    return { id, summary, body };
+  } catch {
+    return;
+  }
+}
+
 function roster(r, messages, previous) {
   const address = "run:" + r.id;
   const lead = {
@@ -197,6 +230,10 @@ function roster(r, messages, previous) {
   const names = new Set(members.map((m) => m.name));
   // Keep only counts for terminals seen before registration, never report markers.
   const unbound = new Map(previous?.unbound);
+  // Retain IDs, never a second copy of the summaries. Only visible mail needs
+  // its per-message decision, but older IDs still suppress later retries.
+  const directiveIds = new Set(previous?.directiveIds);
+  const carriers = new Map(previous?.carriers);
   function tally(handle, member, field) {
     if (member) member[field]++;
     else if (terminal(handle)) {
@@ -213,24 +250,18 @@ function roster(r, messages, previous) {
   for (const row of messages) {
     const from = byAddress.get(row.from_handle);
     let to = byAddress.get(row.to_handle);
-    if (from === lead && !to) {
-      const name = registration(row);
-      if (name && !names.has(name)) {
-        to = {
-          name,
-          address: row.to_handle,
-          handle: row.to_handle,
-          brief: row.body.slice(0, 2000),
-          ...(unbound.get(row.to_handle) ?? { sent: 0, received: 0 }),
-          report: "pending",
-          reportSeq: null,
-          assignedSeq: row.sequence,
-        };
-        unbound.delete(row.to_handle);
-        names.add(name);
-        byAddress.set(to.address, to);
-        members.push(to);
-      }
+    const name = from === lead && !to ? registration(row) : undefined;
+    if (name && !names.has(name)) {
+      to = {
+        name,
+        address: row.to_handle,
+        handle: row.to_handle,
+        ...(unbound.get(row.to_handle) ?? { sent: 0, received: 0 }),
+      };
+      unbound.delete(row.to_handle);
+      names.add(name);
+      byAddress.set(to.address, to);
+      members.push(to);
     }
     tally(row.from_handle, from, "sent");
     tally(row.to_handle, to, "received");
@@ -238,11 +269,16 @@ function roster(r, messages, previous) {
       from === lead &&
       to &&
       to !== lead &&
-      row.subject !== registrationSubject &&
+      (row.subject !== registrationSubject || name) &&
       (row.type === "handoff" || row.type === "dispatch")
     ) {
       to.assignedSeq = row.sequence;
-      to.brief = row.body.slice(0, 2000);
+      const relay = directive(row);
+      if (relay) {
+        carriers.set(row.id, !directiveIds.has(relay.id));
+        directiveIds.add(relay.id);
+      }
+      to.brief = (relay?.body ?? row.body).slice(0, 2000);
       to.report = "pending";
       to.reportSeq = null;
     }
@@ -254,7 +290,7 @@ function roster(r, messages, previous) {
       from.reportSeq = row.sequence;
     }
   }
-  return { members, unbound };
+  return { members, unbound, directiveIds, carriers };
 }
 
 // Orca's SQLite datetime('now') strings are UTC, even without a zone suffix.
@@ -303,7 +339,24 @@ function project(r, history, text, sender) {
     aliases.get(address) ?? (names.has(address) ? text.address + " " + address : address);
   const edges = new Map();
   const replay = [];
+  const directives = [];
+  const bodies = new Map();
   for (const row of messages) {
+    if (history.carriers?.has(row.id)) {
+      const relay = directive(row);
+      if (relay) {
+        bodies.set(row.id, relay.body);
+        if (history.carriers.get(row.id))
+          directives.push({
+            id: relay.id,
+            seq: row.sequence,
+            author: "you",
+            target: "coordinator",
+            created: timestamp(row.created_at),
+            summary: relay.summary,
+          });
+      }
+    }
     const author = alias(row.from_handle),
       target = alias(row.to_handle);
     if (!author || !target || author === target) continue;
@@ -316,12 +369,13 @@ function project(r, history, text, sender) {
       latest: row.sequence,
     });
   }
+  const postBody = (body) => (body.length > 4000 ? body.slice(0, 4000) + "…" : body);
   const posts = messages.slice(-40).map((row) => ({
     id: row.id,
     seq: row.sequence,
     author: alias(row.from_handle),
     subject: row.subject.slice(0, 400),
-    body: row.body.length > 4000 ? row.body.slice(0, 4000) + "…" : row.body,
+    body: postBody(bodies.get(row.id) ?? row.body),
     created: timestamp(row.created_at),
     deliveries: [
       { target: alias(row.to_handle), state: row.read === 1 ? "read" : "queued", detail: "" },
@@ -331,6 +385,7 @@ function project(r, history, text, sender) {
     ...summary(r, history),
     members,
     posts,
+    directives,
     replay,
     edges: [...edges.values()],
   };
@@ -393,7 +448,16 @@ export function openBoard(locale) {
           observed = count;
           break;
         }
-        const { members, unbound } = roster(r, added, full ? undefined : prior);
+        const { members, unbound, directiveIds, carriers } = roster(
+          r,
+          added,
+          full ? undefined : prior,
+        );
+        const recent = messages.slice(-200);
+        if (carriers.size) {
+          const visible = new Set(recent.map((m) => m.id));
+          for (const id of carriers.keys()) if (!visible.has(id)) carriers.delete(id);
+        }
         const last = messages.at(-1);
         if (last && count >= 200)
           cache.set(r.id, {
@@ -402,13 +466,16 @@ export function openBoard(locale) {
             sequence: last.sequence,
             members,
             unbound,
+            directiveIds,
+            carriers,
             lastMail,
             count,
             expires: full ? Date.now() + 60000 : prior.expires,
           });
         else cache.delete(r.id);
         return {
-          messages: messages.slice(-200),
+          messages: recent,
+          carriers,
           members,
           lastMail,
           count,

@@ -350,6 +350,33 @@
     article .row { gap: 4px 8px }
     article .seq { margin-left: auto }
     article time { font-variant-numeric: tabular-nums }
+    .directive {
+      display: flex;
+      gap: 9px;
+      margin: 6px 0;
+      padding: 10px;
+      background: color-mix(in srgb, var(--brand) 6%, var(--bg));
+      border-inline-start: 2px dashed var(--brand);
+      border-radius: 0 var(--radius) var(--radius) 0;
+    }
+    .directive .face { width: 24px; height: 24px; background: var(--bg) }
+    .directive p, #relayList p { white-space: pre-wrap; margin: 4px 0 }
+    .directive .row { gap: 3px 8px }
+    #relays { margin: 6px var(--pad); font-size: 12px }
+    #relays summary { cursor: pointer; font-weight: 600 }
+    #relayList { max-height: 18vh; overflow: auto; margin-block: 6px }
+    #relayList > div { padding: 5px 0; border-top: 1px solid var(--soft) }
+    #legend { color: var(--quiet); font-size: 11px; margin: 3px var(--pad); display: flex; flex-wrap: wrap; gap: 0 14px }
+    #legend span::before {
+      content: "";
+      display: inline-block;
+      width: 22px;
+      vertical-align: middle;
+      border-top: 2px solid var(--brand);
+      margin-inline-end: 5px;
+    }
+    #legend span + span::before { border-top-style: dashed }
+    #event:not(:empty) { margin: 4px var(--pad); max-height: 15vh; overflow: auto }
     #detail #board, #detail #network { padding: 0 }
     #posts { overflow-anchor: none; padding-block: 4px }
     #count { margin: 8px 0; text-align: center }
@@ -660,8 +687,14 @@
         <small class="grow" data-i18n="range"></small>
         <button id="replay"></button>
       </div>
+      <div id="legend" hidden><span data-i18n="mailLine"></span><span data-i18n="relayLine"></span></div>
       <div id="event" class="dim" role="status"></div>
       <div id="graph"></div>
+      <details id="relays" hidden>
+        <summary></summary>
+        <div class="dim" data-i18n="unverified"></div>
+        <div id="relayList" tabindex="0"></div>
+      </details>
       <div id="routes" class="dim"></div>
       <div id="who"></div>
     </section>
@@ -745,6 +778,11 @@
       queued: { zh: "已入队", en: "Queued" },
       you: { zh: "你", en: "You" },
       outside: { zh: "名单外地址的收发记录（{n}）", en: "Other addresses ({n})" },
+      relayed: { zh: "你 · 主控转述", en: "You · Relayed by coordinator" },
+      unverified: { zh: "主控声明的摘要，未经身份认证，不计入邮件数。", en: "Coordinator summary. Identity unverified. Excluded from mail counts." },
+      linkedMail: { zh: "关联邮件 #{n}", en: "Linked mail #{n}" },
+      mailLine: { zh: "邮件", en: "Mail" },
+      relayLine: { zh: "主控转述（未认证）", en: "Coordinator relay (unverified)" },
       fromHere: { zh: "从当前安装发送的邮件", en: "Messages sent from this installation" },
       focus: { zh: "定位会话", en: "Go to session" },
       setRecipient: { zh: "设为收件人", en: "Set recipient" },
@@ -954,6 +992,7 @@
         activeTab = "overview";
         expanded = null;
         graphSelection = false;
+        $("relays").open = false;
         scrollMark = null;
         $("body").style.height = "";
         for (const key of panels) $(key).scrollTop = 0;
@@ -1212,18 +1251,18 @@
       const feed = $("posts");
       if (!feed.clientHeight || !feed.firstChild) return;
       const top = feed.getBoundingClientRect().top;
-      const first = [...feed.querySelectorAll("article")].find(e => e.getBoundingClientRect().bottom > top);
+      const first = [...feed.querySelectorAll("[data-event]")].find(e => e.getBoundingClientRect().bottom > top);
       scrollMark = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 8 ? null
-        : { seq:first?.dataset.seq, offset:first?.getBoundingClientRect().top - top, top:feed.scrollTop };
+        : { key:first?.dataset.event, offset:first?.getBoundingClientRect().top - top, top:feed.scrollTop };
     }
     function restorePosition() {
       const feed = $("posts");
       if (!feed.clientHeight) return;
       if (!scrollMark) feed.scrollTop = feed.scrollHeight;
       else {
-        const anchor = [...feed.querySelectorAll("article")].find(e => e.dataset.seq === scrollMark.seq);
+        const anchor = [...feed.querySelectorAll("[data-event]")].find(e => e.dataset.event === scrollMark.key);
         if (anchor) feed.scrollTop += anchor.getBoundingClientRect().top - feed.getBoundingClientRect().top - scrollMark.offset;
-        else feed.scrollTop = scrollMark.seq ? 0 : scrollMark.top;
+        else feed.scrollTop = scrollMark.key ? 0 : scrollMark.top;
       }
     }
     function userIcon(size) {
@@ -1266,8 +1305,12 @@
       if (graph) box.append(el("b",mailName(m.name)));
       if (m.brief && m.brief !== data.title) box.append(el("p",m.brief));
       const counts = m.sent == null ? [] : [t("sentCount",m.sent), t("received",m.received)];
-      box.append(el("p", m.name === "you" ? t("fromHere") :
-        [m.address, m.session, ...counts].filter(Boolean).join(" · "), "dim"));
+      if (m.name === "you") {
+        if (data.edges.some(e => e.author === "you")) box.append(el("p", t("fromHere"), "dim"));
+        if (data.directives?.length) box.append(el("p", t("relayLine"), "dim"));
+      } else {
+        box.append(el("p", [m.address, m.session, ...counts].filter(Boolean).join(" · "), "dim"));
+      }
       const actions = el("div",undefined,"row");
       if (m.handle && m.address) {
         const focus = button(t("focus"), () => busy(focus, () => rpc("focus", { target: m.address })));
@@ -1314,6 +1357,30 @@
         if (focusName === m.name && activeTab === "members") row.focus({preventScroll:true});
       }
     }
+    function relayRoute() {
+      return t("relayed") + " → " + mailName("coordinator");
+    }
+    function relayEvent(entry) {
+      const card = el("aside", undefined, "directive");
+      card.dataset.event = "relay:" + entry.id;
+      card.setAttribute("aria-label", relayRoute() + " · " + t("linkedMail", entry.seq));
+      const content = el("div", undefined, "grow");
+      const info = el("div", undefined, "row");
+      info.append(el("time", time(entry.created)), el("small", t("linkedMail", entry.seq)));
+      content.append(el("b", relayRoute()), info, el("p", entry.summary), el("small", t("unverified")));
+      card.append(face("you"), content);
+      return card;
+    }
+    function relayDetails(entries) {
+      $("legend").hidden = $("relays").hidden = !entries.length;
+      if (!entries.length) $("relays").open = false;
+      $("relays").querySelector("summary").textContent = relayRoute() + "\u00a0×\u00a0" + entries.length;
+      $("relayList").replaceChildren(...entries.map(entry => {
+        const row = el("div");
+        row.append(el("small", t("linkedMail", entry.seq) + " · " + time(entry.created)), el("p", entry.summary));
+        return row;
+      }));
+    }
     let replayTimer, playing;
     function stopReplay() {
       clearInterval(replayTimer);
@@ -1324,13 +1391,16 @@
     }
     $("replay").onclick = () => {
       if (playing) return stopReplay();
-      const events = data.replay.slice();
+      const events = [...(data.replay || []), ...(data.directives || []).map(entry => ({ ...entry, relay: true }))]
+        .sort((a, b) => a.seq - b.seq || Number(!!b.relay) - Number(!!a.relay));
       let index = 0;
       function step() {
         if (index === events.length) return stopReplay();
         playing = events[index++];
-        $("event").textContent = "#" + playing.seq + " · " + time(playing.created) + " · " +
-          mailName(playing.author) + " → " + mailName(playing.target);
+        $("event").textContent = playing.relay
+          ? relayRoute() + " · " + t("linkedMail", playing.seq) + " · " + time(playing.created) + " — " + playing.summary
+          : "#" + playing.seq + " · " + time(playing.created) + " · " +
+            mailName(playing.author) + " → " + mailName(playing.target);
         draw(data);
       }
       $("replay").textContent = "■ " + t("stop");
@@ -1344,9 +1414,15 @@
       $("who").replaceChildren(profile(m,true));
       draw(data);
     }
+    function hasUser(d) {
+      return d.directives?.length || d.edges.some(e => e.author === "you" || e.target === "you");
+    }
     function draw(d) {
       const roster = [...d.members];
-      if (d.edges.some(e => e.author === "you" || e.target === "you"))
+      const edges = d.edges.slice();
+      if (d.directives?.length)
+        edges.push({ author: "you", target: "coordinator", weight: d.directives.length, relay: true });
+      if (hasUser(d))
         roster.push({ name: "you" });
       if (!roster.some(m => m.name === selected)) selected = "coordinator";
       const n = roster.length - 1;
@@ -1379,8 +1455,8 @@
         }),
       );
       const other = [];
-      for (const { author, target, weight } of d.edges) {
-        const route = mailName(author) + " → " + mailName(target) + " × " + weight;
+      for (const { author, target, weight, relay = false } of edges) {
+        const route = (relay ? relayRoute() : mailName(author) + " → " + mailName(target)) + " × " + weight;
         if (!pos.has(target) || !pos.has(author)) {
           other.push(el("p", route));
           continue;
@@ -1390,27 +1466,33 @@
           [u, v] = pos.get(target),
           dist = Math.hypot(u - x, v - y),
           dx = (u - x) / dist,
-          dy = (v - y) / dist;
+          dy = (v - y) / dist,
+          // Keep the relay arrow separate even with real mail in both directions.
+          bend = relay ? -40 : 28,
+          shift = relay ? -8 : 0;
         const line = shape(svg, "path", {
-          class: "route",
+          class: relay ? "route relay" : "route",
+          "stroke-dasharray": relay ? "5 4" : "none",
+          role: "img",
+          "aria-label": relay ? route + " · " + t("unverified") : route,
           d:
             "M" +
-            (x + dx * 25) +
+            (x + dx * 25 - dy * shift) +
             " " +
-            (y + dy * 25) +
+            (y + dy * 25 + dx * shift) +
             " Q" +
-            ((x + u) / 2 - dy * 28) +
+            ((x + u) / 2 - dy * bend) +
             " " +
-            ((y + v) / 2 + dx * 28) +
+            ((y + v) / 2 + dx * bend) +
             " " +
-            (u - dx * 26) +
+            (u - dx * 26 - dy * shift) +
             " " +
-            (v - dy * 26),
+            (v - dy * 26 + dx * shift),
           stroke: "var(--brand)",
           fill: "none",
           "marker-end": "url(#arrow)",
           "stroke-width": Math.min(5, 1.6 + Math.log(weight)),
-          opacity: playing ? (author === playing.author && target === playing.target ? 1 : .09)
+          opacity: playing ? (author === playing.author && target === playing.target && relay === !!playing.relay ? 1 : .09)
             : [author,target].includes(selected) ? .54 : .19,
         });
         shape(line, "title", {}).textContent = route;
@@ -1516,8 +1598,11 @@
       $("run").textContent = d.id;
       $("meta").textContent = [runCounts(d), t("started", time(d.created))].join(" · ");
       $("detailError").textContent = (d.errors || []).join(" ");
-      $("replay").disabled = !d.replay?.length;
-      const selection = d.members.find(m => m.name === selected) || (selected === "you" && {name:"you"});
+      const directives = d.directives || [];
+      if (playing?.relay && !directives.some(entry => entry.id === playing.id)) stopReplay();
+      relayDetails(directives);
+      $("replay").disabled = !d.replay?.length && !directives.length;
+      const selection = d.members.find(m => m.name === selected) || (selected === "you" && hasUser(d) && {name:"you"});
       $("who").replaceChildren(...(graphSelection && selection ? [profile(selection,true)] : []));
       overview(d);
       members(d);
@@ -1526,8 +1611,11 @@
       count.id = "count";
       root.replaceChildren(count);
       if (!d.posts.length) root.append(el("p", t("noMail"), "dim"));
+      const linked = new Map(directives.map(entry => [entry.seq, entry]));
       for (const p of d.posts) {
+        if (linked.has(p.seq)) root.append(relayEvent(linked.get(p.seq)));
         const card = el("article");
+        card.dataset.event = "mail:" + p.seq;
         card.dataset.seq = p.seq;
         const delivery = p.deliveries[0];
         const content = el("div",undefined,"grow");

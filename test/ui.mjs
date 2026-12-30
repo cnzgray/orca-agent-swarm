@@ -948,9 +948,90 @@ try {
       await page.locator("#detailError").getByText(/历史/).waitFor();
     }
   }
+  // A relay shares its carrier's sequence, never the identity of a mail event.
+  const summary = "先核对离线地图的覆盖范围，再检查断点续传。";
+  const assignment = "核对新增路线是否全部包含在离线包中。";
+  const marker = "agent-swarm:directive " + JSON.stringify({id:"ridge",summary}) + "\n";
+  seed(4);
+  edit(data => {
+    data.runs.at(-1).objective = "[orca-swarm] 离线地图 · 山脊步道更新";
+    data.mail["run-4"] = [mail("run-4",1,"term_original","term_api",marker + assignment,"api")];
+  });
+  await reload();
+  await page.locator('[data-run="run-4"]').click();
+  await tab(page,"network");
+  const node = page.locator('#graph g[data-member="you"]');
+  await node.press("Space");
+  assert.doesNotMatch(await page.locator("#who").innerText(), /sent from this installation/i);
+  assert.equal(await page.locator("#graph .relay").count(), 1);
+  await tab(page,"board");
+  const relay = page.locator("#posts .directive");
+  const linked = page.locator(".directive + article");
+  assert.equal(await linked.getAttribute("data-seq"), "1");
+  assert.equal(await linked.locator("p").last().innerText(), assignment);
+  assert.equal(await relay.locator("p").textContent(), summary);
+  assert.equal(await page.locator("#posts article").count(), 1);
+  const actualSender = deliveries[0][deliveries[0].indexOf("--from") + 1];
+  assert.match(actualSender, /^plugin:/);
+  edit(data => data.mail["run-4"].push(
+    mail("run-4",2,actualSender,"run:run-4","请同时检查夜间模式。"),
+    mail("run-4",3,"term_original","term_review",marker + "验证地图下载中断后能否继续。","review"),
+  ));
+  await reload();
+  for (const lang of ["zh","en"]) {
+    const zh = lang === "zh";
+    await switchLocale(lang);
+    const label = zh ? "你 · 主控转述" : "You · Relayed by coordinator";
+    await tab(page,"board");
+    assert.ok((await relay.getAttribute("aria-label")).includes(label));
+    assert.match(await relay.innerText(), zh ? /未经身份认证/ : /Identity unverified/);
+    assert.equal(await page.locator("#posts article").count(), 3);
+    assert.equal(await relay.count(), 1);
+    assert.doesNotMatch(await page.locator("#posts").innerText(), /agent-swarm:directive/);
+    assert.deepEqual(await page.locator("#posts [data-event]").evaluateAll(rows => rows.map(e=>e.dataset.event)),
+      ["relay:ridge", "mail:1", "mail:2", "mail:3"]);
+    await page.locator("#posts").evaluate(e => e.scrollTop = 0);
+    await sidebarViews("relay-board-" + lang);
+    await tab(page,"network");
+    const dashed = page.locator("#graph .relay");
+    const solid = page.locator('#graph .route:not(.relay)').filter({hasText:zh ? "你 → @coordinator" : "You → @coordinator"});
+    assert.ok((await dashed.getAttribute("aria-label")).includes(label));
+    assert.notEqual(await dashed.getAttribute("d"), await solid.getAttribute("d"));
+    assert.notEqual(await dashed.getAttribute("stroke-dasharray"), "none");
+    assert.equal(await solid.getAttribute("stroke-dasharray"), "none");
+    await page.locator("#relays summary").press("Enter");
+    assert.equal(await page.locator("#relayList p").innerText(), summary);
+    await sidebarViews("relay-graph-" + lang);
+    await page.locator("#relays summary").press("Enter");
+    await page.locator("#replay").click();
+    assert.ok((await page.locator("#event").innerText()).includes(label));
+    assert.equal(await dashed.getAttribute("opacity"), "1");
+    assert.notEqual(await solid.getAttribute("opacity"), "1");
+    await capture(page, "relay-replay-" + lang);
+    await page.locator("#event").getByText(/@coordinator → @api/).waitFor();
+    await page.locator("#event").getByText(zh ? /你 → @coordinator/ : /You → @coordinator/).waitFor();
+    assert.notEqual(await dashed.getAttribute("opacity"), "1");
+    assert.equal(await solid.getAttribute("opacity"), "1");
+    await page.locator("#replay").click();
+  }
+  edit(data => {
+    for (let seq = 4; seq <= 42; seq++)
+      data.mail["run-4"].push(mail("run-4",seq,"term_api","term_review","进度 " + seq));
+  });
+  await reload();
+  assert.equal(await page.locator("#posts article").count(), 40);
+  assert.equal(await relay.count(), 0);
+  assert.equal(await page.locator("#graph .relay").count(), 1);
+  edit(data => {
+    for (const row of data.mail["run-4"]) row.body = row.body.replace(marker, "");
+  });
+  await reload();
+  assert.equal(await page.locator("#relays").isVisible(), false);
+  assert.equal(await page.locator("#graph .relay").count(), 0);
+  assert.equal(await relay.count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS self-identity/other-installation/dates/archive/restart/restore/storage-errors/filtering/IME/order/focus-return/typography/four-views/replay/progress/scroll-anchor/locale/fallback/split-locale/empty/help/skill-install-copy/list/detail/focus/native-mail/explicit-recipient/escape/failed-switch/stale-response/draft/split",
+    "PASS directives/self-identity/other-installation/dates/archive/restart/restore/storage-errors/filtering/IME/order/focus-return/typography/four-views/replay/progress/scroll-anchor/locale/fallback/split-locale/empty/help/skill-install-copy/list/detail/focus/native-mail/explicit-recipient/escape/failed-switch/stale-response/draft/split",
   );
 } finally {
   await browser.close();

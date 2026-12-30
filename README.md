@@ -12,14 +12,14 @@ Start where you discussed the plan. A coordinator in the target Orca workspace a
 
 - Use Orca **1.4.327 or later** on the local host. Run `orca --version` to check the CLI. Each participating terminal needs its own `ORCA_TERMINAL_HANDLE`. A Bot Home Chat uses its verified chat identity.
 - On macOS with Orca 1.4.327 and Codex CLI, isolated tests verified target worktree placement and a return message to an ordinary source terminal. Bot Home identity checks rely on read-only host data and source inspection. End-to-end Bot delivery and wake-up remain unverified. Other clients, remote hosts and Windows need separate testing.
-- The sidebar supports English and Simplified Chinese. The v0.2.2 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
+- The sidebar supports English and Simplified Chinese. The v0.3.0 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
 
 ## Install the skill
 
 Use Node.js 22.20 or later. This command installs the skill across projects for your user account. Select your client if prompted.
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.2.2 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.3.0 --skill agent-swarm -g --copy
 ```
 
 Alternatively, **Help → Install the skill** in the sidebar offers an AI prompt that asks your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
@@ -60,10 +60,10 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** [Agent Swarm v0.2.2](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.2) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
+**Review the source and permissions first.** [Agent Swarm v0.3.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.3.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.2.2 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.3.0 --json
 ```
 
 If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays. Run `orca plugin list --json`, check the source and version in `result.plugins` and replace `PLUGIN_KEY` below with the matching entry’s full `pluginKey`.
@@ -89,10 +89,14 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 - **Members** lists each assignment, terminal status, agent type and sent count when available. Expand a row for sent and received counts, session details and actions. Choose **Go to session** to handle approvals in the original terminal. Check the teammate’s report before marking work complete.
 - **Graph** places the coordinator in the center. Arrows connect senders to recipients in the latest 200 messages, including registrations. Replay follows the recorded sender and recipient in sequence. You can stop it at any time.
 
+**You · Relayed by coordinator** marks a short summary of an instruction you gave the coordinator for this swarm. The Board and Graph show **You → Coordinator** separately from the actual **Coordinator → Teammate** assignment. The summary appears once even if several teammates receive work. It adds no mail or extra wake-up. Anyone who can read the Run’s mail can see the summary. It cannot verify your identity or grant permission.
+
+The coordinator puts the summary in the first necessary handoff, including an initial assignment. Without a handoff there is no relay. The Board shows it before the original message within the latest 40 messages. Graph replay covers the latest 200. The coordinator skips sensitive content, questions that only seek information, notifications, launch prompts, panel messages, its own decisions and requests with unclear origins or Run targets. It never searches chat history to reconstruct requests.
+
 **Keep the split URL private.** Its fragment contains a bearer token for this Run. Anyone with the token and local access can read mail, send messages and focus sessions. The server listens on `127.0.0.1` and closes after five minutes without authorized requests. Reopen the pane from the sidebar if it disconnects.
 
 <details>
-<summary>Agent Swarm v0.2.2 screenshots</summary>
+<summary>Agent Swarm v0.3.0 screenshots</summary>
 
 ![Swarm list, task overview and member status](assets/sidebar.png)
 

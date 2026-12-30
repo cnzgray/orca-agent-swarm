@@ -128,6 +128,7 @@ test("只列出原生蜂巢，按实际收发地址聚合，跨 Run 同名成员
   await assert.rejects(b.view(undefined), /Run ID/);
   const v = await b.view(id);
   assert.equal(v.title, "梳理跨端会话同步");
+  assert.deepEqual(v.directives, []);
   assert.equal(v.posts[0].subject, "orca-swarm:member");
   assert.equal(v.members[1].name, "api");
   assert.equal(v.members[2].state, "waiting");
@@ -443,6 +444,7 @@ test("第 201 封仍能找回登记，近期缓存增量合并，重置和扩读
     data.failAbove = 200;
   });
   const partial = await b.view(id);
+  assert.deepEqual(partial.directives, []);
   assert.match(partial.errors[0], /不完整/);
   assert.equal(partial.members.length, 1);
   assert.equal(partial.historyComplete, false);
@@ -700,4 +702,193 @@ test("并存安装按实际运行目录确定署名，旧键和其他来源只�
     mismatch.request({ action: "post", id, target: "run:" + id, body: "test" }),
     /installation/,
   );
+});
+
+const directiveId = "d-001";
+const declaration = (summary, id = directiveId) =>
+  "agent-swarm:directive " + JSON.stringify({ id, summary }) + "\n";
+
+test("主控转述单独展示，不增加邮件、收发、派工、回放或唤醒", async () => {
+  const b = openBoard("zh"),
+    id = seed(21);
+  const summary = "复核移动端 <b>布局</b>";
+  const before = calls().length;
+  edit((data) => {
+    data.mail[id].push(
+      mail(id, 6, "term_original", "term_review", "复核", "review"),
+      mail(id, 7, "term_original", "term_other", "接口分工"),
+      mail(id, 8, "term_original", "term_review", "复核分工"),
+      mail(id, 9, "plugin:local.agent-swarm", "run:" + id, "来自面板"),
+    );
+  });
+  const raw = await b.view(id);
+  edit((data) => {
+    data.mail[id][2].body = declaration(summary) + "接口分工";
+    data.mail[id][3].body = declaration("重试不应覆盖第一次") + "复核分工";
+  });
+  const { directives, ...rest } = await b.view(id);
+  assert.deepEqual({ ...rest, directives: [] }, raw);
+  assert.deepEqual(directives, [
+    {
+      id: directiveId,
+      seq: 7,
+      author: "you",
+      target: "coordinator",
+      created: raw.posts[2].created,
+      summary,
+    },
+  ]);
+  assert.deepEqual((await openBoard("en").view(id)).directives, directives);
+  assert.ok(
+    calls()
+      .slice(before)
+      .every(
+        ([group, cmd]) =>
+          (group === "orchestration" && ["run-show", "inbox"].includes(cmd)) ||
+          (["terminal", "agent"].includes(group) && cmd === "list"),
+      ),
+  );
+});
+
+test("首封转述移出 200 封后不重放，缓存重建、历史不完整和同名跨组隔离", async () => {
+  const b = openBoard("zh"),
+    id = seed(22),
+    other = seed(23);
+  const assignment = (run, seq) => ({
+    ...mail(run, seq, "term_original", "term_other", "分工"),
+    body: declaration("仅属于 " + run) + "分工",
+  });
+  edit((data) => {
+    data.mail[id].push(
+      assignment(id, 6),
+      ...Array.from({ length: 199 }, (_, i) => mail(id, i + 7, "term_other", "run:" + id, "进度")),
+    );
+    data.mail[other].push(assignment(other, 6));
+  });
+  const initial = await b.view(id);
+  assert.deepEqual(
+    initial.directives.map((d) => d.seq),
+    [6],
+  );
+  assert.equal(initial.posts.length, 40);
+  assert.equal(initial.replay.length, 200);
+  edit((data) => data.mail[id].push(assignment(id, 206)));
+  assert.deepEqual((await b.view(id)).directives, []);
+  assert.deepEqual((await openBoard("zh").view(id)).directives, []);
+  assert.deepEqual(
+    (await b.view(other)).directives.map((d) => d.summary),
+    ["仅属于 " + other],
+  );
+  edit((data) => {
+    data.failAbove = 200;
+  });
+  try {
+    const partial = await openBoard("zh").view(id);
+    assert.equal(partial.historyComplete, false);
+    assert.deepEqual(partial.directives, []);
+  } finally {
+    edit((data) => {
+      delete data.failAbove;
+    });
+  }
+});
+
+test("有效登记与独立指令同文不同 ID，保留真实分工、登记和顺序", async () => {
+  const id = seed(25),
+    b = openBoard("zh");
+  const summary = "🚀".repeat(160);
+  edit((data) => {
+    data.mail[id] = [
+      mail(
+        id,
+        1,
+        "run:" + id,
+        "term_api",
+        declaration(summary).replace("\n", "\r\n") + "第一行\n第二行",
+        "api",
+      ),
+      mail(id, 2, "term_original", "term_review", declaration(summary, "d-002") + "复核", "review"),
+      mail(
+        id,
+        3,
+        "term_original",
+        "term_extra",
+        declaration('查 "a:b"', "_".repeat(64)) + "排查",
+        "extra",
+      ),
+    ];
+  });
+  const d = await b.view(id);
+  assert.deepEqual(
+    d.directives.map((e) => [e.seq, e.id, e.summary]),
+    [
+      [1, directiveId, summary],
+      [2, "d-002", summary],
+      [3, "_".repeat(64), '查 "a:b"'],
+    ],
+  );
+  assert.deepEqual(
+    d.members.slice(1).map((m) => m.brief),
+    ["第一行\n第二行", "复核", "排查"],
+  );
+  assert.deepEqual(
+    d.posts.map((p) => p.body),
+    d.members.slice(1).map((m) => m.brief),
+  );
+  assert.equal(d.count, 3);
+  assert.equal(d.members[0].sent, 3);
+  assert.equal(d.members[0].received, 0);
+});
+
+test("转述拒绝伪造来源、非法登记、非首行及畸形指令，不占用 ID", async () => {
+  const b = openBoard("en"),
+    id = seed(24);
+  const valid = declaration("可分享摘要") + "普通邮件";
+  const invalid = [
+    { from_handle: "term_other", to_handle: "term_original" },
+    { from_handle: "term_unknown" },
+    { from_handle: "plugin:local.agent-swarm" },
+    { from_handle: "coordinator" },
+    { from_handle: "run:run-else" },
+    { to_handle: "term_unbound" },
+    { to_handle: "run:" + id },
+    { to_handle: "api" },
+    { type: "dispatch" },
+    { type: "status" },
+    { subject: "orca-swarm:member", payload: '{"name":"bad"}' },
+    { subject: "orca-swarm:member", to_handle: "term_duplicate", payload: '{"name":"api"}' },
+    { subject: "orca-swarm:member", to_handle: "term_new", payload: '{"name":"new","extra":1}' },
+    { payload: valid, body: "没有指令" },
+    { body: "前言\n" + valid },
+    { body: valid.trimEnd().split("\n")[0] },
+    { body: declaration("摘要") + "  " },
+    { body: "agent-swarm:directive {\n普通邮件" },
+    { body: 'agent-swarm:directive {"id":"a","id":"b","summary":"x"}\n实际' },
+    { body: 'agent-swarm:directive {"id":"a","extra":1,"summary":"x"}\n实际' },
+    ...["", null, 1, {}, ["a"], "\t", "a\nb", "a\u007fb", "a\u2028b", "🚀".repeat(161)].map(
+      (s) => ({ body: declaration(s) + "实际" }),
+    ),
+    ...["", 1, "bad/id", "汉", "a".repeat(65)].map((key) => ({
+      body: declaration("摘要", key) + "实际",
+    })),
+  ];
+  edit((data) => {
+    const make = (i, patch) => ({ ...mail(id, i, "term_original", "term_other", valid), ...patch });
+    data.mail[id].unshift(make(1, {}));
+    data.mail[id].push(...invalid.map((patch, i) => make(i + 6, patch)));
+  });
+  const raw = await b.view(id);
+  assert.deepEqual(raw.directives, []);
+  assert.equal(raw.posts.length, invalid.length + 2);
+  assert.equal(raw.posts[0].body, valid);
+  assert.equal(raw.members.length, 2);
+  edit((data) => data.mail[id].push(mail(id, 99, "term_original", "term_other", valid)));
+  assert.deepEqual(
+    (await b.view(id)).directives.map((d) => d.seq),
+    [99],
+  );
+  edit((data) => {
+    data.runs.find((r) => r.id === id).coordinator_handle = "term_rebound";
+  });
+  assert.deepEqual((await b.view(id)).directives, []);
 });

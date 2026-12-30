@@ -12,14 +12,14 @@
 
 - 使用本机 **Orca 1.4.327 或更高版本**，执行 `orca --version` 核对 CLI。每个参与终端都需要自己的 `ORCA_TERMINAL_HANDLE`。Bot 主聊天使用已核实的聊天身份。
 - 在 macOS、Orca 1.4.327 和 Codex CLI 隔离环境中，已验证目标工作树归属和向普通源终端回信。Bot 主聊天身份依据本机只读数据和源码核对，尚未端到端验证 Bot 回传与唤醒。其他客户端、远程主机和 Windows 需另行测试。
-- 侧栏支持英文和简体中文。v0.2.2 的技能说明采用英文，要求主控和成员始终使用你当前的语言沟通。主控和成员都需要能读取技能文件。
+- 侧栏支持英文和简体中文。v0.3.0 的技能说明采用英文，要求主控和成员始终使用你当前的语言沟通。主控和成员都需要能读取技能文件。
 
 ## 安装技能
 
 使用 Node.js 22.20 或更高版本。以下命令为当前用户全局安装技能，供各项目使用。如有提示，请选择目标客户端。
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.2.2 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.3.0 --skill agent-swarm -g --copy
 ```
 
 也可在侧栏「帮助 → 安装 Skill」中获取 AI 安装提示词，让助手核对来源和同名冲突，并在安装后验证技能，无需启动蜂巢。
@@ -60,10 +60,10 @@ npx skills add cnzgray/orca-agent-swarm@v0.2.2 --skill agent-swarm -g --copy
 
 ## 安装可选侧栏
 
-**先核对来源和权限。** [Agent Swarm v0.2.2](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.2) 通过 `trusted-worker` 以你的账户权限运行，可访问该账户能使用的文件和网络资源。插件通过 Orca CLI 读取 Run、邮件和终端状态，发送邮件、定位会话及打开浏览器窗格。
+**先核对来源和权限。** [Agent Swarm v0.3.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.3.0) 通过 `trusted-worker` 以你的账户权限运行，可访问该账户能使用的文件和网络资源。插件通过 Orca CLI 读取 Run、邮件和终端状态，发送邮件、定位会话及打开浏览器窗格。
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.2.2 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.3.0 --json
 ```
 
 若 Orca 要求审批，请核对来源、版本、权限和指纹，再使用当次显示的审批命令。运行 `orca plugin list --json`，在 `result.plugins` 中核对来源和版本，将下方 `PLUGIN_KEY` 替换为对应的完整 `pluginKey`。
@@ -89,10 +89,14 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 - **成员**显示分工、终端状态，以及可获取的 Agent 类型和发信数。展开成员行可查看收发数量、会话信息和可用操作。点「定位会话」进入对应终端处理审批。终端空闲不代表任务已完成。
 - **关系图**以主控为中心，箭头表示最近 200 封邮件的实际收发方向，包含登记邮件。回放按邮件顺序展示发件人与收件人，可随时停止。
 
+**你 · 主控转述** 表示主控对你明确交给当前蜂巢的指令所作的简短摘要。看板和关系图将「你 → 主控」的转述与「主控 → 成员」的实际派工分开展示。即使派给多名成员，摘要也只显示一次，不增加邮件或额外唤醒。能查阅该 Run 邮件的人都能看到摘要。摘要不能证明身份或授予权限。
+
+主控只在首封必要的派工信中附上摘要，包括登记新成员时的首次派工。没有派工就不记录。看板在最近 40 封邮件中将摘要放在原信前，关系图回放覆盖最近 200 封邮件。主控跳过敏感内容、纯咨询、自动通知、启动提示、面板邮件、自主决策及来源或目标蜂巢不明的请求，不会搜索聊天记录来推断用户指令。
+
 **请勿分享分屏链接。** 链接片段含该 Run 的访问令牌，持有令牌且能访问本机服务的人可以读信、发信和定位会话。服务仅监听 `127.0.0.1`，连续五分钟没有授权请求就会关闭。断开后可从侧栏重新展开。
 
 <details>
-<summary>Agent Swarm v0.2.2 截图</summary>
+<summary>Agent Swarm v0.3.0 截图</summary>
 
 ![蜂巢列表、任务概览与成员状态](assets/sidebar.png)
 
