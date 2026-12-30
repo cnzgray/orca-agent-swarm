@@ -12,14 +12,14 @@
 
 - 使用本机 **Orca 1.4.327 或更高版本**，执行 `orca --version` 核对 CLI。每个参与终端都需要自己的 `ORCA_TERMINAL_HANDLE`。Bot 主聊天使用已核实的聊天身份。
 - 在 macOS、Orca 1.4.327 和 Codex CLI 隔离环境中，已验证目标工作树归属和向普通源终端回信。Bot 主聊天身份依据本机只读数据和源码核对，尚未端到端验证 Bot 回传与唤醒。其他客户端、远程主机和 Windows 需另行测试。
-- 侧栏支持英文和简体中文。v0.2.1 的技能说明采用英文，要求主控和成员始终使用你当前的语言沟通。主控和成员都需要能读取技能文件。
+- 侧栏支持英文和简体中文。v0.2.2 的技能说明采用英文，要求主控和成员始终使用你当前的语言沟通。主控和成员都需要能读取技能文件。
 
 ## 安装技能
 
 使用 Node.js 22.20 或更高版本。以下命令为当前用户全局安装技能，供各项目使用。如有提示，请选择目标客户端。
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.2.1 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.2.2 --skill agent-swarm -g --copy
 ```
 
 也可在侧栏「帮助 → 安装 Skill」中获取 AI 安装提示词，让助手核对来源和同名冲突，并在安装后验证技能，无需启动蜂巢。
@@ -46,6 +46,8 @@ npx skills add cnzgray/orca-agent-swarm@v0.2.1 --skill agent-swarm -g --copy
 
 派工前，技能会逐一核对终端连接、Agent 身份、工作区和 Run 登记。核验失败会暂停投递。重试前请先检查原会话和目标终端。终端已连接时，Agent 仍可能在等待登录。
 
+**终端命名。** 核对工作区、Run 和角色后，目标主控为新建的 Orca 标签页命名，例如 `#66 · 主控` 和 `#66 · api`。后续补员沿用同一前缀，没有工单号时用简短的任务名。分屏时，本技能仅在 Orca 桌面端运行时为新窗格命名，保留整页和其他窗格的标题。已有自定义名称、复用或恢复的会话保持原名。无法确定或命名失败时跳过，不会重新启动终端。标题不能证明身份或授予权限。
+
 ### 主控如何推进任务
 
 主控管理授权范围、依赖、风险、验收证据和最终交付。成员负责开发、调查、经授权的提交、审查、修复、联调和测试，直接交换接口约定与证据。主控阅读证据不能替代独立审查。各成员的写入范围互不冲突。主控优先复用已有成员，在需要独立审查、质量验收或有并行机会时增派成员。
@@ -58,10 +60,10 @@ npx skills add cnzgray/orca-agent-swarm@v0.2.1 --skill agent-swarm -g --copy
 
 ## 安装可选侧栏
 
-**先核对来源和权限。** [Agent Swarm v0.2.1](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.1) 通过 `trusted-worker` 以你的账户权限运行，可访问该账户能使用的文件和网络资源。插件通过 Orca CLI 读取 Run、邮件和终端状态，发送邮件、定位会话及打开浏览器窗格。
+**先核对来源和权限。** [Agent Swarm v0.2.2](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.2) 通过 `trusted-worker` 以你的账户权限运行，可访问该账户能使用的文件和网络资源。插件通过 Orca CLI 读取 Run、邮件和终端状态，发送邮件、定位会话及打开浏览器窗格。
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.2.1 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.2.2 --json
 ```
 
 若 Orca 要求审批，请核对来源、版本、权限和指纹，再使用当次显示的审批命令。运行 `orca plugin list --json`，在 `result.plugins` 中核对来源和版本，将下方 `PLUGIN_KEY` 替换为对应的完整 `pluginKey`。
@@ -90,7 +92,7 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 **请勿分享分屏链接。** 链接片段含该 Run 的访问令牌，持有令牌且能访问本机服务的人可以读信、发信和定位会话。服务仅监听 `127.0.0.1`，连续五分钟没有授权请求就会关闭。断开后可从侧栏重新展开。
 
 <details>
-<summary>Agent Swarm v0.2.1 截图</summary>
+<summary>Agent Swarm v0.2.2 截图</summary>
 
 ![蜂巢列表、任务概览与成员状态](assets/sidebar.png)
 

@@ -12,14 +12,14 @@ Start where you discussed the plan. A coordinator in the target Orca workspace a
 
 - Use Orca **1.4.327 or later** on the local host. Run `orca --version` to check the CLI. Each participating terminal needs its own `ORCA_TERMINAL_HANDLE`. A Bot Home Chat uses its verified chat identity.
 - On macOS with Orca 1.4.327 and Codex CLI, isolated tests verified target worktree placement and a return message to an ordinary source terminal. Bot Home identity checks rely on read-only host data and source inspection. End-to-end Bot delivery and wake-up remain unverified. Other clients, remote hosts and Windows need separate testing.
-- The sidebar supports English and Simplified Chinese. The v0.2.1 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
+- The sidebar supports English and Simplified Chinese. The v0.2.2 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
 
 ## Install the skill
 
 Use Node.js 22.20 or later. This command installs the skill across projects for your user account. Select your client if prompted.
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.2.1 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.2.2 --skill agent-swarm -g --copy
 ```
 
 Alternatively, **Help → Install the skill** in the sidebar offers an AI prompt that asks your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
@@ -46,6 +46,8 @@ An explicit first start can create a Run when none exists. After that, only a re
 
 The skill checks each terminal’s connection, agent identity, workspace and Run registration before routing work. If a check fails, it pauses delivery. Inspect the original session and target terminal before retrying. A connected shell may still be waiting for sign-in.
 
+**Terminal names.** After verifying the workspace, Run and role, the target coordinator labels new Orca tabs, for example `#66 · Coordinator` and `#66 · api`. Later teammates use the same prefix. Without an issue number, the coordinator uses a short task name. In a split tab, the skill names only the new pane and only when the Orca desktop is running. Custom names and existing or recovered sessions stay unchanged. If naming is uncertain or fails, the skill skips it without relaunching. Titles never establish identity or grant permission.
+
 ### How work continues
 
 The coordinator manages scope, dependencies, risk, acceptance evidence and delivery. Teammates own implementation, investigation, authorized commits, review, fixes, integration and testing. Reading their evidence does not replace independent review. They share interface decisions and evidence directly. Writers get separate scopes. The coordinator reuses existing teammates and adds teammates when independent review, QA or parallel work warrants it.
@@ -58,10 +60,10 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** [Agent Swarm v0.2.1](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.1) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
+**Review the source and permissions first.** [Agent Swarm v0.2.2](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.2) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.2.1 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.2.2 --json
 ```
 
 If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays. Run `orca plugin list --json`, check the source and version in `result.plugins` and replace `PLUGIN_KEY` below with the matching entry’s full `pluginKey`.
@@ -90,7 +92,7 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 **Keep the split URL private.** Its fragment contains a bearer token for this Run. Anyone with the token and local access can read mail, send messages and focus sessions. The server listens on `127.0.0.1` and closes after five minutes without authorized requests. Reopen the pane from the sidebar if it disconnects.
 
 <details>
-<summary>Agent Swarm v0.2.1 screenshots</summary>
+<summary>Agent Swarm v0.2.2 screenshots</summary>
 
 ![Swarm list, task overview and member status](assets/sidebar.png)
 
