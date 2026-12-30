@@ -1,0 +1,1068 @@
+<!doctype html>
+<html>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title data-i18n="windowTitle">Agent Swarm</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: var(--orca-background, Canvas);
+      --fg: var(--orca-foreground, CanvasText);
+      --quiet: var(--orca-muted-foreground, GrayText);
+      --line: var(--orca-border, color-mix(in srgb, CanvasText 20%, Canvas));
+      --card: var(--orca-card, Canvas);
+      --brand: var(--orca-primary, CanvasText);
+      --warn: var(--orca-destructive, light-dark(#a12222, #ff928d));
+      --radius: var(--orca-radius, 7px);
+    }
+    :root.light {
+      color-scheme: light;
+    }
+    :root.dark {
+      color-scheme: dark;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      padding: 14px;
+      max-width: 1320px;
+      background: var(--bg);
+      color: var(--fg);
+      font: 13px/1.55 var(--orca-font-sans, system-ui);
+      overflow-wrap: anywhere;
+    }
+    header,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    header {
+      margin-bottom: 14px;
+    }
+    strong {
+      font-size: 15px;
+    }
+    .grow {
+      flex: 1;
+      min-width: 0;
+    }
+    button,
+    select,
+    textarea {
+      color: var(--orca-card-foreground, var(--fg));
+      font: inherit;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 6px 10px;
+    }
+    button {
+      cursor: pointer;
+      overflow-wrap: anywhere;
+      max-width: 100%;
+    }
+    button:not(.primary):hover,
+    button.sel {
+      background: var(--orca-accent, ButtonFace);
+      color: var(--orca-accent-foreground, ButtonText);
+    }
+    :focus-visible {
+      outline: 2px solid var(--orca-ring, Highlight);
+      outline-offset: 2px;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .primary {
+      background: var(--brand);
+      color: var(--orca-primary-foreground, Canvas);
+      border-color: transparent;
+      font-weight: 650;
+    }
+    .primary:enabled:hover {
+      opacity: 0.9;
+    }
+    small,
+    .dim,
+    time {
+      color: var(--quiet);
+      font-size: 12px;
+    }
+    h2 {
+      font-size: 17px;
+      line-height: 1.35;
+      margin: 6px 0;
+    }
+    h3 {
+      font-size: 13px;
+      margin: 18px 0 8px;
+    }
+    .run {
+      display: block;
+      width: 100%;
+      text-align: left;
+      margin: 9px 0;
+      padding: 13px;
+    }
+    .run b {
+      display: block;
+      margin-bottom: 5px;
+      font-size: 14px;
+    }
+    .run small {
+      display: block;
+    }
+    code {
+      font: 12px/1.6 var(--orca-font-mono, monospace);
+      user-select: all;
+      color: var(--brand);
+    }
+    .error,
+    .warn {
+      color: var(--warn);
+    }
+    .error:empty,
+    [hidden] {
+      display: none !important;
+    }
+    .error {
+      margin: 10px 0;
+      padding: 10px 12px;
+      background: color-mix(in srgb, var(--warn) 7%, var(--bg));
+      border-left: 3px solid var(--warn);
+      border-radius: var(--radius);
+    }
+    #recipient {
+      min-width: 0;
+      flex: 1;
+      border-color: var(--orca-input, var(--line));
+    }
+    #recipient:invalid {
+      color: var(--quiet);
+    }
+    #recipient option {
+      color: var(--fg);
+      background: var(--bg);
+    }
+    #postStatus:not(:empty) {
+      margin-top: 8px;
+    }
+    #run {
+      color: var(--quiet);
+    }
+    h3 small {
+      font-weight: 400;
+      margin-inline-start: 4px;
+    }
+    article time {
+      display: block;
+      margin-top: 3px;
+    }
+    #detail section {
+      min-width: 0;
+    }
+    textarea {
+      border-color: var(--orca-input, var(--line));
+      width: 100%;
+      resize: vertical;
+      min-height: 64px;
+      margin: 8px 0;
+      display: block;
+    }
+    article {
+      border-top: 1px solid var(--line);
+      padding: 12px 0;
+    }
+    article p {
+      white-space: pre-wrap;
+      margin: 5px 0;
+    }
+    article b,
+    .brand {
+      color: var(--brand);
+    }
+    .feed {
+      max-height: 43vh;
+      overflow: auto;
+      margin-top: 10px;
+    }
+    #graph svg {
+      display: block;
+      width: 100%;
+      background: radial-gradient(var(--line) 0.7px, transparent 0.9px) 0 0/17px 17px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+    #graph g {
+      cursor: pointer;
+    }
+    #graph text {
+      fill: var(--fg);
+      font: 16px var(--orca-font-sans, system-ui);
+      paint-order: stroke;
+      stroke: var(--bg);
+      stroke-width: 4px;
+    }
+    #graph g:hover circle,
+    #graph g:focus-visible circle {
+      stroke-width: 4;
+    }
+    #graph g[aria-pressed="true"] circle {
+      fill: var(--brand);
+    }
+    #graph g[aria-pressed="true"] .initial {
+      fill: var(--orca-primary-foreground, Canvas);
+      stroke: none;
+    }
+    #roster {
+      margin-top: 10px;
+    }
+    #graph details {
+      margin-top: 8px;
+    }
+    #graph summary {
+      cursor: pointer;
+    }
+    #roster button {
+      font-size: 12px;
+      padding: 4px 8px;
+    }
+    #roster .sel {
+      border-color: var(--brand);
+      color: var(--brand);
+      background: color-mix(in srgb, var(--brand) 10%, var(--bg));
+    }
+    #who .row {
+      margin-top: 9px;
+    }
+    #who {
+      padding: 10px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    #who p {
+      margin: 4px 0;
+    }
+    .empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding-block: clamp(24px, 12vh, 112px) 24px;
+    }
+    .empty svg {
+      color: var(--quiet);
+      margin-bottom: 16px;
+    }
+    .empty h2 {
+      margin: 0;
+    }
+    .empty p {
+      max-width: 22em;
+      margin: 7px 0 18px;
+      color: var(--quiet);
+      text-wrap: balance;
+    }
+    #refresh,
+    #help {
+      display: grid;
+      place-items: center;
+      padding: 0;
+      width: 34px;
+      height: 34px;
+    }
+    @keyframes refresh-spin {
+      to { transform: rotate(1turn); }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #refresh[aria-busy="true"] svg {
+        animation: refresh-spin 0.9s linear infinite;
+      }
+    }
+    #guide h2 {
+      margin: 24px 0 12px;
+    }
+    #guide p {
+      margin: 6px 0 12px;
+    }
+    .example {
+      padding: 12px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+    .example .row {
+      margin-top: 12px;
+    }
+    #installCommand {
+      display: block;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #installPrompt {
+      user-select: all;
+      line-height: 1.65;
+    }
+    #guide .example + details {
+      margin-top: 16px;
+    }
+    #guide ol {
+      padding-left: 1.5em;
+      margin: 18px 0;
+    }
+    #guide li {
+      margin: 9px 0;
+      padding-left: 4px;
+    }
+    #guide li code {
+      white-space: nowrap;
+    }
+    #guide li::marker {
+      color: var(--quiet);
+      font-weight: 650;
+    }
+    #guide details {
+      border-block: 1px solid var(--line);
+      margin-bottom: 14px;
+    }
+    #guide summary {
+      cursor: pointer;
+      font-weight: 650;
+      padding: 12px 0;
+    }
+    @media (max-width: 400px) {
+      #graph text {
+        font-size: 19px;
+      }
+    }
+    @media (min-width: 780px) {
+      .split #detail section + section h3 {
+        margin-top: 6px;
+      }
+      .split #detail {
+        display: grid;
+        grid-template-columns: minmax(0, 1.6fr) minmax(285px, 1fr);
+        gap: 24px;
+      }
+      .split .feed {
+        max-height: 65vh;
+      }
+      .split {
+        padding: 26px;
+      }
+    }
+  </style>
+  <header>
+    <button id="back" hidden data-i18n="back"></button><strong class="grow" id="heading">Swarm</strong
+    ><button id="refresh" data-label="refresh">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36L20 7.5M20 2.5v5h-5" />
+      </svg>
+    </button>
+    <button id="help" data-label="help">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+           stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9.5" />
+        <path d="M9.2 9a2.85 2.85 0 0 1 5.6.7c0 2.3-2.8 2.3-2.8 4.1" />
+        <circle cx="12" cy="17" r="1.1" fill="currentColor" stroke="none" />
+      </svg>
+    </button>
+  </header>
+  <div id="notice" class="error" role="status"></div>
+  <div id="actionError" class="error" role="status"></div>
+  <main id="home"></main>
+  <template id="empty">
+    <section class="empty">
+      <svg width="56" height="55" viewBox="0 0 56 55" aria-hidden="true">
+        <path d="M28 10 40 3 52 10V24L40 31 28 24Z" fill="currentColor" opacity=".1" />
+        <path
+          d="M4 10 16 3 28 10 40 3 52 10V24L40 31V45L28 52 16 45V31L4 24Z
+             M28 10V24L16 31M28 24 40 31"
+          fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"
+        />
+        <circle cx="16" cy="17" r="2" fill="currentColor" />
+        <circle cx="40" cy="17" r="2" fill="var(--brand)" />
+        <circle cx="28" cy="38" r="2" fill="currentColor" />
+      </svg>
+      <h2 data-i18n="emptyTitle"></h2>
+      <p data-i18n="emptyHint"></p>
+    </section>
+  </template>
+  <section id="guide" hidden>
+    <h2 data-i18n="start"></h2>
+    <div class="example">
+      <code id="sample" data-i18n="sample"></code>
+      <div class="row">
+        <button id="copy" class="primary" data-copy="sample" data-i18n="copyStart"></button>
+        <span id="copyStatus" class="dim" role="status"></span>
+      </div>
+    </div>
+    <ol>
+      <li data-i18n="paste"></li>
+      <li data-i18n="edit"></li>
+      <li data-i18n="open"></li>
+    </ol>
+    <p class="dim" data-i18n="delivery"></p>
+    <h2 data-i18n="install"></h2>
+    <p data-i18n="installIntro"></p>
+    <h3 data-i18n="npx"></h3>
+    <p id="sourceHint" aria-live="polite"></p>
+    <div class="example" id="installExample" hidden>
+      <code id="installCommand"></code>
+      <div class="row">
+        <button data-copy="installCommand" data-i18n="copyCommand"></button>
+        <span class="dim" role="status"></span>
+      </div>
+    </div>
+    <h3 data-i18n="ai"></h3>
+    <p data-i18n="sendPrompt"></p>
+    <div class="example">
+      <div id="installPrompt" data-i18n="prompt"></div>
+      <div class="row">
+        <button data-copy="installPrompt" data-i18n="copyPrompt"></button>
+        <span class="dim" role="status"></span>
+      </div>
+    </div>
+    <details id="setup">
+      <summary data-i18n="manual"></summary>
+      <p data-i18n="cli"></p>
+      <p data-i18n="manualHelp"></p>
+    </details>
+  </section>
+  <div id="detail" hidden>
+    <section>
+      <div class="row">
+        <h2 class="grow" id="title"></h2>
+        <button id="split" data-i18n="split"></button>
+      </div>
+      <code id="run"></code>
+      <h3><span data-i18n="routes"></span> <small data-i18n="range"></small></h3>
+      <div id="graph"></div>
+      <div class="row" id="roster"></div>
+      <div id="who"></div>
+    </section>
+    <section>
+      <h3><span data-i18n="mail"></span> <small id="count"></small></h3>
+      <form id="form">
+        <label class="row"><span data-i18n="recipient"></span>
+          <select id="recipient" required>
+            <option value="" data-i18n="choose"></option>
+          </select>
+        </label>
+        <textarea
+          id="body"
+          data-label="bodyLabel"
+          maxlength="4000"
+          required
+          data-placeholder="placeholder"
+        ></textarea>
+        <div class="row">
+          <small class="grow" data-i18n="only"></small>
+          <button class="primary" id="send" disabled data-i18n="send"></button>
+        </div>
+        <div id="postStatus" class="dim" role="status"></div>
+      </form>
+      <div class="feed" id="posts"></div>
+    </section>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const messages = {
+      windowTitle: { zh: "Agent Swarm · 关系网", en: "Agent Swarm · Mail graph" },
+      refresh: { zh: "刷新", en: "Refresh" },
+      help: { zh: "帮助", en: "Help" },
+      bodyLabel: { zh: "邮件正文", en: "Message body" },
+      placeholder: { zh: "输入邮件正文", en: "Write a message" },
+      back: { zh: "‹ 返回", en: "‹ Back" },
+      emptyTitle: { zh: "还没有蜂巢", en: "No swarms yet" },
+      emptyHint: { zh: "在已有会话中启动蜂巢。<br />点右上角的问号查看帮助。", en: "Start a swarm in an existing session.<br />Use the ? at the top right for help." },
+      start: { zh: "从当前会话启动蜂巢", en: "Start in this session" },
+      sample: { zh: "/agent-swarm 按刚才的方案并行实施", en: "/agent-swarm Implement the plan we just discussed in parallel" },
+      copyStart: { zh: "复制启动示例", en: "Copy example" },
+      paste: { zh: "将示例粘贴到已有的 Orca 终端会话。若客户端用 $ 提及技能，请把开头换成 <code>$agent-swarm</code>。", en: "Paste the example into an existing Orca terminal session. If your client uses $ for skills, start with <code>$agent-swarm</code>." },
+      edit: { zh: "按需修改任务并发送。当前会话会延续讨论，负责协调成员。", en: "Edit the task and send it. This session keeps the context and coordinates the team." },
+      open: { zh: "返回侧栏打开蜂巢，查看分工和最近 40 封 Run 邮件。收发关系图汇总最近 200 封邮件。", en: "Open the swarm in the sidebar to see assignments and the latest 40 Run messages. The graph covers the latest 200 messages." },
+      delivery: { zh: "发送前请选择一位成员。正文中的 @ 不会转发，邮件也不会公开发布。入队不代表已读或完成。若需审批，请回到原会话处理。", en: "Select one recipient. Mentions in the body do not forward mail or create a public post. Queued mail may still be unread. Handle approvals in the original session." },
+      install: { zh: "安装 Skill", en: "Install the skill" },
+      installIntro: { zh: "插件不会自动安装 Skill。可用 npx 安装，也可让 AI 代装。", en: "The plugin does not install the skill automatically. Use npx or ask your AI assistant." },
+      npx: { zh: "用 npx 安装", en: "Install with npx" },
+      checkingSource: { zh: "正在核对插件包内的 Skill…", en: "Checking the bundled skill…" },
+      unknownSource: { zh: "无法确认安全的安装路径。请让 AI 核对来源，或按下方说明手动安装。", en: "Could not verify a safe installation path. Ask your assistant to check the source or follow the manual steps below." },
+      instruction: { zh: "使用 {n} 随附的 Skill。在插件所在主机的可信目录运行，按提示选择客户端，安装范围为当前用户。遇到同名 Skill 请先取消并核对。", en: "Use the skill bundled with {n}. Run in a trusted directory on the plugin host. Choose your client for a user-level install. Cancel and check any name conflict." },
+      copyCommand: { zh: "复制安装命令", en: "Copy install command" },
+      ai: { zh: "让 AI 安装", en: "Ask your AI assistant" },
+      sendPrompt: { zh: "将提示词发给当前客户端的 AI。", en: "Send this prompt to your current client." },
+      prompt: {
+        zh: "请为当前客户端安装 agent-swarm Skill。用 orca plugin list --json 核对 Agent Swarm 的完整 pluginKey、版本和 source.kind。多份或无法确认时先问我，不猜来源。local-path 核验 source.reference 目录；git 核对作者仓库和 resolvedCommit；marketplace 核对作者仓库与对应版本标签，勿把目录镜像当作者仓库。核对清单、版本和 skills/agent-swarm/SKILL.md 后再安装。检查同名冲突，不覆盖。核验并报告安装结果，不要启动蜂巢。",
+        en: "Install the agent-swarm skill for this client. Use orca plugin list --json to verify the full Agent Swarm pluginKey, version and source.kind. Ask me if there are multiple matches or anything is uncertain. Never guess. For local-path, verify the source.reference directory. For git, verify the author’s repository and resolvedCommit. For marketplace, verify the matching version tag in the author’s repository. Never treat a catalog mirror as the author’s repository. Check the manifest, version and skills/agent-swarm/SKILL.md before installing. Check for name conflicts and never overwrite. Verify and report the result. Do not start a swarm.",
+      },
+      copyPrompt: { zh: "复制安装提示词", en: "Copy install prompt" },
+      manual: { zh: "手动安装与 CLI 检查", en: "Manual setup and CLI check" },
+      cli: { zh: "在目标 Orca 终端中运行 <code>orca --version</code>，确认原生 CLI 可用。", en: "Run <code>orca --version</code> in the target Orca terminal to check the native CLI." },
+      manualHelp: { zh: "确认没有同名冲突后，将整个 <code>skills/agent-swarm</code> 目录复制到客户端的技能目录，例如 <code>~/.agents/skills/</code>。也可将 <code>skills/agent-swarm/SKILL.md</code> 的绝对路径提供给当前会话，让它直接读取。", en: "Check for a name conflict before copying the entire <code>skills/agent-swarm</code> folder into your client’s skills directory, such as <code>~/.agents/skills/</code>. You can also give your session the absolute path to <code>skills/agent-swarm/SKILL.md</code>." },
+      split: { zh: "右侧展开 ↗", en: "Open right ↗" },
+      routes: { zh: "收发关系", en: "Mail graph" },
+      range: { zh: "最近 200 封 · 发件人 → 收件人", en: "Last 200 · Sender → recipient" },
+      mail: { zh: "Run 邮件", en: "Run mail" },
+      recipient: { zh: "收件人", en: "Recipient" },
+      choose: { zh: "请选择成员", en: "Choose a member" },
+      only: { zh: "只发给所选成员，正文 @ 不转发", en: "Only the selected member receives this. @ mentions do not forward mail." },
+      send: { zh: "发送", en: "Send" },
+      guide: { zh: "使用帮助", en: "Help" },
+      mapTitle: { zh: "Swarm / 关系网", en: "Swarm / Graph" },
+      detailTitle: { zh: "Swarm / 详情", en: "Swarm / Details" },
+      swarms: { zh: "{n} 个蜂巢 · 最近动态", en: "{n} swarms · Recent activity" },
+      singleSwarm: { zh: "1 个蜂巢 · 最近动态", en: "1 swarm · Recent activity" },
+      members: { zh: "{n} 位成员", en: "{n} members" },
+      singleMember: { zh: "1 位成员", en: "1 member" },
+      loaded: { zh: "已读取 {n} 封邮件", en: "{n} messages loaded" },
+      singleLoaded: { zh: "已读取 1 封邮件", en: "1 message loaded" },
+      working: { zh: "工作中", en: "Working" },
+      waiting: { zh: "等待用户", en: "Waiting for user" },
+      blocked: { zh: "受阻", en: "Blocked" },
+      done: { zh: "回合结束", en: "Turn ended" },
+      unknown: { zh: "状态未知", en: "Unknown" },
+      starting: { zh: "启动中", en: "Starting" },
+      disconnected: { zh: "已断开", en: "Disconnected" },
+      read: { zh: "已读", en: "Read" },
+      queued: { zh: "已入队", en: "Queued" },
+      panel: { zh: "面板", en: "Panel" },
+      panelIcon: { zh: "面", en: "P" },
+      leadIcon: { zh: "主", en: "C" },
+      outside: { zh: "名单外地址的收发记录（{n}）", en: "Other addresses ({n})" },
+      fromPanel: { zh: "由本面板发送的邮件", en: "Messages sent from this panel" },
+      focus: { zh: "定位会话", en: "Go to session" },
+      setRecipient: { zh: "设为收件人", en: "Set recipient" },
+      mismatch: { zh: "Run 不匹配，请刷新", en: "Run mismatch. Refresh to try again." },
+      recent: { zh: "最近 40 封 · 最新在前", en: "Last 40 · Newest first" },
+      noMail: { zh: "还没有邮件。选择收件人后即可发送。", en: "No messages yet. Choose a recipient to send one." },
+      lost: { zh: "连接中断，请从侧栏重新展开关系网。", en: "Connection lost. Reopen the graph from the sidebar." },
+      copied: { zh: "已复制", en: "Copied" },
+      selected: { zh: "已选中，请按 ⌘C 或 Ctrl+C", en: "Selected. Press ⌘C or Ctrl+C." },
+      sending: { zh: "正在发送给 @{n}…", en: "Sending to @{n}…" },
+      unconfirmed: { zh: "未确认入队，请先核对邮件", en: "Delivery unconfirmed. Check Run mail first." },
+      sent: { zh: "已向 @{n} 发送 · 已入队，不代表已读", en: "Queued for @{n}. Read status unknown." },
+      failed: { zh: "未确认发送给 @{n}", en: "Delivery to @{n} unconfirmed" },
+      noHost: { zh: "请在 Orca 中打开此面板。", en: "Open this panel in Orca." },
+    };
+    const split =
+      location.protocol === "http:" &&
+      location.hostname === "127.0.0.1" &&
+      /^#[a-f0-9]{64}$/.test(location.hash);
+    let id = split ? "current" : "",
+      selected = "coordinator",
+      guide = false,
+      epoch = 0,
+      loading = -1,
+      previous = "",
+      data;
+    if (split) {
+      document.body.className = "split";
+      $("help").hidden = $("split").hidden = true;
+    }
+    let locale, languageVersion = 0;
+    const t = (key, n) => messages[key][locale === "zh-CN" ? "zh" : "en"].replace("{n}", () => n);
+    const stateLabel = state => Object.hasOwn(messages, state) ? t(state) : t("unknown");
+    function heading() {
+      $("heading").textContent = guide ? t("guide") : split ? t("mapTitle") : id ? t("detailTitle") : "Swarm";
+    }
+    function applyLocale(value) {
+      const next = /^zh(?:[-_]|$)/i.test(value.trim()) ? "zh-CN" : "en";
+      if (locale === next) return false;
+      locale = next;
+      languageVersion++;
+      document.documentElement.lang = locale;
+      // Only bundled translations contain markup. Run content always uses textContent.
+      for (const root of [document, $("empty").content])
+        for (const node of root.querySelectorAll("[data-i18n]"))
+          node.innerHTML = t(node.dataset.i18n);
+      for (const node of document.querySelectorAll("[data-label]")) {
+        const label = t(node.dataset.label);
+        node.setAttribute("aria-label", label);
+        if (node.tagName === "BUTTON") node.title = label;
+      }
+      $("body").placeholder = t($("body").dataset.placeholder);
+      heading();
+      if (guide) renderSource();
+      previous = "";
+      copyAttempt++;
+      for (const status of document.querySelectorAll('[role="status"]')) status.textContent = "";
+      if (sending) $("postStatus").textContent = t("sending", sending.name);
+      if (data) detail({ ...data, errors: [] });
+      return true;
+    }
+    function hostLocale() {
+      return window.orca?.locale || navigator.language || "en";
+    }
+    async function syncLocale(initial = false) {
+      if (applyLocale(hostLocale())) {
+        epoch++;
+        if (!initial && !guide) refresh();
+        await rpc("locale");
+      }
+      if (!initial) await rpc("theme", { theme: currentTheme() });
+    }
+    // Browser splits do not receive Orca's frame CSS variables.
+    const themeKeys = `background foreground card card-foreground primary primary-foreground
+      muted-foreground accent accent-foreground destructive border input ring radius font-sans font-mono`.split(/\s+/);
+    function currentTheme() {
+      const css = getComputedStyle(document.documentElement);
+      return {
+        mode: css.colorScheme,
+        values: themeKeys.map((key) => css.getPropertyValue('--orca-' + key)),
+      };
+    }
+    function applyTheme(theme) {
+      const root = document.documentElement;
+      root.style.colorScheme = theme.mode;
+      themeKeys.forEach((key, i) => root.style.setProperty('--orca-' + key, theme.values[i]));
+    }
+    async function rpc(action, params = {}) {
+      const payload = { action, id, locale, ...params };
+      if (!split && !window.orca?.plugin) throw Error(t("noHost"));
+      if (!split) return window.orca.plugin.request("swarm", payload, { timeoutMs: 110000 });
+      const version = languageVersion;
+      const r = await fetch("/board", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + location.hash.slice(1) },
+        body: JSON.stringify(payload),
+      });
+      const responseLocale = r.headers.get("Content-Language");
+      if (version === languageVersion && responseLocale) applyLocale(responseLocale);
+      if (!r.ok) throw Error(await r.text());
+      const result = await r.json();
+      if (action === "view") {
+        if (!responseLocale && version === languageVersion && result.locale) applyLocale(result.locale);
+        if (result.theme) applyTheme(result.theme);
+      }
+      return result;
+    }
+    function el(tag, text, cls) {
+      const e = document.createElement(tag);
+      if (text !== undefined) e.textContent = text;
+      if (cls) e.className = cls;
+      return e;
+    }
+    function button(text, fn, cls) {
+      const e = el("button", text, cls);
+      e.onclick = () => guard(fn);
+      return e;
+    }
+    async function busy(control, fn) {
+      control.disabled = true;
+      control.setAttribute("aria-busy", "true");
+      try {
+        await fn();
+      } finally {
+        control.removeAttribute("aria-busy");
+        control.disabled = false;
+      }
+    }
+    async function guard(fn) {
+      const ticket = epoch;
+      const version = languageVersion;
+      $("actionError").textContent = "";
+      try {
+        await fn();
+      } catch (e) {
+        if (ticket === epoch && version === languageVersion)
+          $("actionError").textContent = e.message || String(e);
+      }
+    }
+    function report(e) {
+      $("notice").textContent = e.message || String(e);
+    }
+    const time = (t) =>
+      new Date(t).toLocaleString(locale, {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    let source, sourceTicket = 0;
+    function renderSource() {
+      $("installExample").hidden = !source;
+      $("installCommand").textContent = source?.command || "";
+      $("sourceHint").textContent = source
+        ? t("instruction", source.label)
+        : t(source === null ? "unknownSource" : "checkingSource");
+    }
+    async function loadSource() {
+      const ticket = ++sourceTicket;
+      source = undefined;
+      renderSource();
+      const result = await rpc("skillSource").catch(() => null);
+      if (ticket !== sourceTicket || !guide) return;
+      const { root, version, pluginKey } = result || {};
+      source = null;
+      // Only quote absolute host paths. Exclude terminal controls, bidi overrides
+      // and smart quotes (PowerShell treats them as string delimiters).
+      if (typeof root === "string" && /^(?:\/[^/]|[A-Za-z]:[\\/])/.test(root) &&
+          !/[\p{C}\p{Zl}\p{Zp}‘’‚‛]/u.test(root) && !/(?:^|[\\/])\.{1,2}(?:[\\/]|$)/.test(root) &&
+          typeof pluginKey === "string" && /^[a-z0-9-]+\.[a-z0-9-]+$/.test(pluginKey) &&
+          typeof version === "string" && /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.+-]+)?$/.test(version)) {
+        const windows = !root.startsWith("/");
+        const folder = root + (windows ? "\\skills\\agent-swarm" : "/skills/agent-swarm");
+        const quoted = "'" + folder.replaceAll("'", windows ? "''" : "'\"'\"'") + "'";
+        source = {
+          label: pluginKey + " v" + version + " · " + (windows ? "PowerShell" : "sh"),
+          command: "npx skills add " + quoted + " --skill agent-swarm -g --copy",
+        };
+      }
+      renderSource();
+    }
+    function navigate(next = "", help = false) {
+      epoch++;
+      if (next !== id || !data) {
+        sending = null;
+        $("postStatus").textContent = "";
+        $("body").value = "";
+        $("recipient").replaceChildren(new Option(t("choose"), ""));
+        selected = "coordinator";
+        $("detail").inert = true;
+        data = null;
+        for (const key of ["title", "run", "graph", "who", "roster", "posts", "count"])
+          $(key).replaceChildren();
+        $("send").disabled = $("split").disabled = true;
+      }
+      id = next;
+      if (guide && $("guide").contains(getSelection().anchorNode)) getSelection().removeAllRanges();
+      guide = help;
+      previous = "";
+      $("notice").textContent = "";
+      $("actionError").textContent = "";
+      heading();
+      $("back").hidden = split || (!id && !guide);
+      $("guide").hidden = !guide;
+      $("refresh").hidden = guide;
+      $("setup").open = false;
+      for (const status of $("guide").querySelectorAll('[role="status"]')) status.textContent = "";
+      $("help").hidden = split || guide;
+      $("home").hidden = !!id || guide;
+      $("detail").hidden = !id || guide;
+      $("home").replaceChildren();
+      if (help) loadSource();
+      if (!help) {
+        if (id && !data) $("detail").style.visibility = "hidden";
+        refresh();
+      }
+    }
+    function home(runs) {
+      const root = $("home");
+      if (!runs.length) {
+        root.replaceChildren($("empty").content.cloneNode(true));
+        return;
+      }
+      root.replaceChildren(el("small", t(runs.length === 1 ? "singleSwarm" : "swarms", runs.length)));
+      for (const r of runs) {
+        const item = button("", () => navigate(r.id), "run");
+        item.append(
+          el("b", r.title),
+          el("small", [t(r.size === 1 ? "singleMember" : "members", r.size),
+            t(r.count === 1 ? "singleLoaded" : "loaded", r.count), time(r.last || r.created)].join(" · ")),
+          el("small", r.id.slice(-8)),
+        );
+        if (r.errors?.length) item.append(el("small", r.errors.join(" "), "warn"));
+        root.append(item);
+      }
+    }
+    function select(name) {
+      selected = name;
+      draw(data);
+    }
+    function draw(d) {
+      const roster = [...d.members, { name: "you", state: t("panel") }];
+      if (!roster.some(m => m.name === selected)) selected = "coordinator";
+      const n = roster.length,
+        w = 520,
+        h = Math.max(310, n * 53);
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 " + w + " " + h);
+      function shape(parent, tag, attrs) {
+        const e = document.createElementNS(svg.namespaceURI, tag);
+        for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+        parent.append(e);
+        return e;
+      }
+      const marker = shape(svg, "marker", {
+        id: "arrow",
+        viewBox: "0 0 10 10",
+        refX: 9,
+        refY: 5,
+        markerWidth: 5,
+        markerHeight: 5,
+        orient: "auto-start-reverse",
+      });
+      shape(marker, "path", { d: "M0 0L10 5L0 10Z", fill: "var(--brand)" });
+      const pos = new Map(
+        roster.map(({ name }, i) => {
+          const a = (i * 2 * Math.PI) / n - Math.PI / 2;
+          return [name, [w / 2 + 163 * Math.cos(a), h / 2 + (h / 2 - 62) * Math.sin(a)]];
+        }),
+      );
+      const other = [];
+      for (const { author, target, weight } of d.edges) {
+        const route = mailName(author) + " → " + mailName(target) + " × " + weight;
+        if (!pos.has(target) || !pos.has(author)) {
+          other.push(el("p", route));
+          continue;
+        }
+        if (author === target) continue;
+        const [x, y] = pos.get(author),
+          [u, v] = pos.get(target),
+          dist = Math.hypot(u - x, v - y),
+          dx = (u - x) / dist,
+          dy = (v - y) / dist;
+        const line = shape(svg, "path", {
+          d:
+            "M" +
+            (x + dx * 25) +
+            " " +
+            (y + dy * 25) +
+            " Q" +
+            ((x + u) / 2 - dy * 28) +
+            " " +
+            ((y + v) / 2 + dx * 28) +
+            " " +
+            (u - dx * 26) +
+            " " +
+            (v - dy * 26),
+          stroke: "var(--brand)",
+          fill: "none",
+          "marker-end": "url(#arrow)",
+          "stroke-width": Math.min(5, 1.6 + Math.log(weight)),
+          opacity: [author, target].includes(selected) ? 1 : 0.35,
+        });
+        shape(line, "title", {}).textContent = route;
+      }
+      const focused = document.activeElement;
+      const graphFocus = $("graph").contains(focused);
+      const chipFocus = $("roster").contains(focused);
+      const focusName = focused.dataset?.member;
+      $("roster").replaceChildren();
+      for (const m of roster) {
+        const [x, y] = pos.get(m.name),
+          active = selected === m.name;
+        const g = shape(svg, "g", {
+          tabindex: 0,
+          role: "button",
+          "aria-label": mailName(m.name),
+          "aria-pressed": active,
+          "data-member": m.name,
+          transform: "translate(" + x + " " + y + ")",
+        });
+        shape(g, "title", {}).textContent = mailName(m.name);
+        shape(g, "circle", {
+          r: 21,
+          stroke: active ? "var(--brand)" : "var(--quiet)",
+          "stroke-width": 2,
+          fill: "var(--card)",
+        });
+        shape(g, "text", { "text-anchor": "middle", class: "initial", y: 6 }).textContent =
+          m.name === "you"
+            ? t("panelIcon")
+            : m.name === "coordinator"
+              ? t("leadIcon")
+              : m.name.slice(0, 2).toUpperCase();
+        shape(g, "text", { "text-anchor": "middle", y: y < 90 ? -32 : 41 }).textContent =
+          m.name.length > 12 ? "@" + m.name.slice(0, 6) + "…" + m.name.slice(-4) : mailName(m.name);
+        g.onclick = () => select(m.name);
+        g.onkeydown = (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            select(m.name);
+          }
+        };
+        if (m.name !== "you") {
+          const chip = button(m.name + " · " + stateLabel(m.state),
+            () => select(m.name), active ? "sel" : "");
+          chip.dataset.member = m.name;
+          chip.setAttribute("aria-pressed", active);
+          $("roster").append(chip);
+        }
+      }
+      $("graph").replaceChildren(svg);
+      if (other.length) {
+        const routes = el("details", undefined, "dim");
+        routes.append(el("summary", t("outside", other.length)), ...other);
+        $("graph").append(routes);
+      }
+      if (graphFocus || chipFocus) {
+        const controls = document.querySelectorAll(graphFocus ? "#graph g" : "#roster button");
+        [...controls].find((e) => e.dataset.member === focusName)?.focus({ preventScroll: true });
+      }
+      if (d.errors?.length)
+        $("graph").append(el("p", d.errors.join(" "), "warn"));
+      const m = roster.find((m) => m.name === selected) || roster[0];
+      const who = $("who");
+      who.replaceChildren(
+        el("b", mailName(m.name)),
+        ...(m.brief && m.brief !== d.title ? [el("p", m.brief)] : []),
+        el("p", m.name === "you" ? t("fromPanel") : [m.address, m.session].filter(Boolean).join(" · "), "dim"),
+      );
+      const actions = el("div", undefined, "row");
+      if (m.handle && m.address) {
+        const focus = button(t("focus"), () => busy(focus, () => rpc("focus", { target: m.address })));
+        actions.append(focus);
+      }
+      if (canReceive(m)) {
+        const choose = button(t("setRecipient"), () => {
+          if (sending) return;
+          $("recipient").value = m.address;
+          updateSend();
+          $("body").focus();
+        });
+        choose.id = "choose";
+        choose.disabled = !!sending;
+        actions.append(choose);
+      }
+      if (actions.childElementCount) who.append(actions);
+    }
+    function canReceive(m) {
+      return !!m.address;
+    }
+    function recipient() {
+      return data?.members.find(m => canReceive(m) && m.address === $("recipient").value);
+    }
+    function updateSend() {
+      $("recipient").disabled = !!sending;
+      if ($("choose")) $("choose").disabled = !!sending;
+      $("send").disabled = !!sending || !recipient() || !$("body").value.trim();
+    }
+    $("recipient").onchange = $("body").oninput = updateSend;
+    function mailName(name) {
+      if (name === "you") return t("panel");
+      return data.members.some(m => m.name === name) ? "@" + name : name;
+    }
+    function detail(d) {
+      if (split ? data && d.id !== data.id : d.id !== id) throw Error(t("mismatch"));
+      const prior = recipient();
+      data = d;
+      const options = d.members.filter(canReceive).map(m =>
+        new Option("@" + m.name + " · " + m.address, m.address));
+      $("recipient").replaceChildren(new Option(t("choose"), ""), ...options);
+      if (prior && d.members.some(m => canReceive(m) && m.address === prior.address && m.name === prior.name))
+        $("recipient").value = prior.address;
+      $("title").textContent = d.title;
+      $("run").textContent = d.id;
+      draw(d);
+      $("count").textContent = d.posts.length ? t("recent") : "";
+      const root = $("posts");
+      root.replaceChildren();
+      if (!d.posts.length) root.append(el("p", t("noMail"), "dim"));
+      for (const p of [...d.posts].reverse()) {
+        const card = el("article");
+        const delivery = p.deliveries[0];
+        card.append(
+          el("b", mailName(p.author) + " → " + mailName(delivery.target)),
+          el("time", time(p.created) + " · " + stateLabel(delivery.state)),
+        );
+        if (p.subject) card.append(el("p", p.subject, "dim"));
+        card.append(el("p", p.body));
+        root.append(card);
+      }
+      $("detail").style.visibility = "";
+      $("detail").inert = false;
+      $("split").disabled = $("split").hasAttribute("aria-busy");
+      updateSend();
+    }
+    let sending = null, refreshAfterSend = -1;
+    async function refresh() {
+      if (guide || loading === epoch) return;
+      const ticket = epoch;
+      loading = ticket;
+      try {
+        const value = await rpc(id ? "view" : "list");
+        if (ticket !== epoch) return;
+        const s = JSON.stringify(value);
+        if (previous !== s) {
+          if (id) detail(value);
+          else home(value);
+          previous = s;
+        }
+        $("notice").textContent = "";
+      } catch (e) {
+        if (ticket === epoch) report(split ? t("lost") : e);
+      } finally {
+        if (ticket === loading) loading = -1;
+        if (ticket === refreshAfterSend && ticket === epoch) {
+          refreshAfterSend = -1;
+          refresh();
+        }
+      }
+    }
+    $("help").onclick = () => navigate(id, true);
+    $("back").onclick = () => navigate(guide ? id : "");
+    $("refresh").onclick = () => {
+      previous = "";
+      $("actionError").textContent = "";
+      busy($("refresh"), refresh);
+    };
+    let copyAttempt = 0, selectionHint;
+    for (const control of $("guide").querySelectorAll("[data-copy]")) {
+      const source = $(control.dataset.copy);
+      const status = control.parentElement.querySelector('[role="status"]');
+      control.onclick = async () => {
+        const ticket = epoch;
+        const attempt = ++copyAttempt;
+        if (selectionHint) {
+          selectionHint.textContent = "";
+          selectionHint = null;
+        }
+        status.textContent = "";
+        try {
+          await navigator.clipboard.writeText(source.textContent);
+          if (ticket === epoch && attempt === copyAttempt) status.textContent = t("copied");
+        } catch {
+          if (ticket !== epoch || attempt !== copyAttempt) return;
+          getSelection().selectAllChildren(source);
+          selectionHint = status;
+          status.textContent = t("selected");
+        }
+      };
+    }
+    $("split").onclick = () => guard(() => busy($("split"), () => rpc("split", { theme: currentTheme() })));
+    $("form").onsubmit = async (e) => {
+      e.preventDefault();
+      const body = $("body").value.trim();
+      const member = recipient();
+      if (!body || !member || $("detail").inert || sending) return;
+      const ticket = { name: member.name, version: languageVersion };
+      sending = ticket;
+      updateSend();
+      const status = $("postStatus");
+      status.classList.remove("warn");
+      status.textContent = t("sending", member.name);
+      try {
+        const receipt = await rpc("post", { body, target: member.address });
+        if (ticket !== sending) return;
+        if (!receipt.messageId) throw Error(t("unconfirmed"));
+        if ($("body").value.trim() === body) $("body").value = "";
+        status.textContent = t("sent", member.name);
+        if (loading === epoch) refreshAfterSend = epoch;
+        else refresh();
+      } catch (e) {
+        if (ticket === sending) {
+          status.classList.add("warn");
+          status.textContent = t("failed", member.name) + " · " + (ticket.version === languageVersion ? e.message : t("unconfirmed"));
+        }
+      } finally {
+        if (ticket === sending) {
+          sending = null;
+          updateSend();
+        }
+      }
+    };
+    if (!split && window.orca?.plugin) {
+      window.orca.on?.("theme", () => guard(syncLocale));
+      guard(() => syncLocale(true));
+    } else applyLocale(hostLocale());
+    navigate(id);
+    setInterval(refresh, 5000);
+  </script>
+</html>

@@ -1,0 +1,43 @@
+{
+  "manifestVersion": 2,
+  "id": "agent-swarm",
+  "name": "Agent Swarm",
+  "version": "0.1.0",
+  "description": "Track agents across Orca runs, see who exchanged messages, and send mail to individual teammates from the sidebar.",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Agent Swarm — Coordinate agents from your terminal. Three connected honeycomb cells link to a network of agents."
+  },
+  "screenshots": [
+    {
+      "path": "assets/sidebar.png",
+      "alt": "A list of five swarms beside English and Chinese sidebar views showing each agent’s task and status."
+    },
+    {
+      "path": "assets/map.png",
+      "alt": "The offline maps team’s mail graph highlights messages to and from atlas alongside recent run mail."
+    },
+    {
+      "path": "assets/mail.png",
+      "alt": "A message addressed to review in light mode and its queued receipt in dark mode, with read status still unknown."
+    }
+  ],
+  "engines": { "orca": ">=1.4.327" },
+  "execution": "trusted-worker",
+  "main": "worker.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "swarm",
+        "title": "Swarm",
+        "entry": "panel.html",
+        "ui": "html",
+        "icon": {
+          "path": "M2 5 7 2 12 5 17 2 22 5V11L17 14V19L12 22 7 19V14L2 11ZM12 5V11L7 14M12 11 17 14"
+        }
+      }
+    ]
+  }
+}
