@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-swarm",
   "name": "Agent Swarm",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Track agents across Orca runs, see who exchanged messages, and send mail to individual teammates from the sidebar.",
   "license": "MIT",
   "icon": "assets/icon.png",

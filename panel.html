@@ -392,7 +392,7 @@
     #tools { padding: 12px var(--pad) 0 }
     #event { text-align: center }
     #graph { flex: 1; min-height: 270px; overflow: auto; display: grid; align-items: center }
-    #graph svg { width: 100%; display: block; margin: auto }
+    #graph > svg { width: 100%; display: block; margin: auto }
     #graph g { cursor: pointer }
     #graph .route { transition: opacity .18s }
     @media (prefers-reduced-motion: reduce) {
@@ -559,6 +559,13 @@
     </div>
     <div id="welcome"></div>
   </main>
+  <template id="userIcon">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="7.5" r="4"/>
+      <path d="M4.5 20.5v-1a6 6 0 0 1 6-6h3a6 6 0 0 1 6 6v1"/>
+    </svg>
+  </template>
   <template id="empty">
     <section class="empty">
       <svg width="56" height="55" viewBox="0 0 56 55" aria-hidden="true">
@@ -736,9 +743,9 @@
       disconnected: { zh: "已断开", en: "Disconnected" },
       read: { zh: "已读", en: "Read" },
       queued: { zh: "已入队", en: "Queued" },
-      panel: { zh: "面板", en: "Panel" },
+      you: { zh: "你", en: "You" },
       outside: { zh: "名单外地址的收发记录（{n}）", en: "Other addresses ({n})" },
-      fromPanel: { zh: "由本面板发送的邮件", en: "Messages sent from this panel" },
+      fromHere: { zh: "从当前安装发送的邮件", en: "Messages sent from this installation" },
       focus: { zh: "定位会话", en: "Go to session" },
       setRecipient: { zh: "设为收件人", en: "Set recipient" },
       mismatch: { zh: "Run 不匹配，请刷新", en: "Run mismatch. Refresh to try again." },
@@ -1219,9 +1226,16 @@
         else feed.scrollTop = scrollMark.seq ? 0 : scrollMark.top;
       }
     }
+    function userIcon(size) {
+      const icon = $("userIcon").content.firstElementChild.cloneNode(true);
+      icon.setAttribute("width", size);
+      icon.setAttribute("height", size);
+      return icon;
+    }
     function face(name) {
-      const avatar = el("span", mailName(name).replace(/^@/, "").slice(0,1).toUpperCase(),
-        "face" + (name === "coordinator" ? " lead" : ""));
+      const avatar = el("span", undefined, "face" + (name === "coordinator" ? " lead" : ""));
+      if (name === "you") avatar.append(userIcon(17));
+      else avatar.textContent = mailName(name).replace(/^@/, "").slice(0,1).toUpperCase();
       avatar.setAttribute("aria-hidden", "true");
       return avatar;
     }
@@ -1252,7 +1266,7 @@
       if (graph) box.append(el("b",mailName(m.name)));
       if (m.brief && m.brief !== data.title) box.append(el("p",m.brief));
       const counts = m.sent == null ? [] : [t("sentCount",m.sent), t("received",m.received)];
-      box.append(el("p", m.name === "you" ? t("fromPanel") :
+      box.append(el("p", m.name === "you" ? t("fromHere") :
         [m.address, m.session, ...counts].filter(Boolean).join(" · "), "dim"));
       const actions = el("div",undefined,"row");
       if (m.handle && m.address) {
@@ -1333,7 +1347,7 @@
     function draw(d) {
       const roster = [...d.members];
       if (d.edges.some(e => e.author === "you" || e.target === "you"))
-        roster.push({ name: "you", state: t("panel") });
+        roster.push({ name: "you" });
       if (!roster.some(m => m.name === selected)) selected = "coordinator";
       const n = roster.length - 1;
       const w = Math.max(300, $("graph").clientWidth, n * 54);
@@ -1422,13 +1436,20 @@
         const lit = playing ? [playing.author,playing.target].includes(m.name) : active && graphSelection;
         shape(g,"circle",{class:"node",r:lead?22:18,stroke:lit?"var(--brand)":"none",
           "stroke-width":2.5,fill:lead?"var(--fg)":"var(--mid)"});
-        shape(g,"text",{"text-anchor":"middle",class:"initial",y:5}).textContent =
-          mailName(m.name).replace(/^@/,"").slice(0,1).toUpperCase();
+        if (m.name === "you") {
+          const icon = userIcon(22);
+          icon.setAttribute("x", -11);
+          icon.setAttribute("y", -11);
+          g.append(icon);
+        } else {
+          shape(g,"text",{"text-anchor":"middle",class:"initial",y:5}).textContent =
+            mailName(m.name).replace(/^@/,"").slice(0,1).toUpperCase();
+        }
         const side = w > 540 && Math.abs(y-h/2) < 15;
         const label = shape(g,"text",{class:"label","text-anchor":side ? (x>w/2?"start":"end"):"middle",
           x:side?(x>w/2?26:-28):0,y:side?4:y<h/2?-27:37});
         label.textContent = m.name.length > 12 ? m.name.slice(0,5)+"…"+m.name.slice(-4)
-          : m.name === "you" ? t("panel") : m.name;
+          : m.name === "you" ? mailName(m.name) : m.name;
         if (m.report) {
           shape(g,"circle",{cx:14,cy:13,r:6,fill:"var(--fg)",stroke:"var(--bg)","stroke-width":2});
           shape(g,"path",{d:m.report==="done"?"M11 13l2 2 4-4":m.report==="blocked"?"M14 10v4m0 1v1":"M12 13h4",
@@ -1478,7 +1499,7 @@
     $("recipient").onchange = updateSend;
     $("body").oninput = () => { rememberPosition(); fitBody(); updateSend(); restorePosition(); };
     function mailName(name) {
-      if (name === "you") return t("panel");
+      if (name === "you") return t("you");
       return data.members.some(m => m.name === name) ? "@" + name : name;
     }
     function detail(d) {

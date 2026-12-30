@@ -12,21 +12,17 @@
 
 - 使用本机 **Orca 1.4.327 或更高版本**，执行 `orca --version` 核对 CLI。每个参与终端都需要自己的 `ORCA_TERMINAL_HANDLE`。Bot 主聊天使用已核实的聊天身份。
 - 在 macOS、Orca 1.4.327 和 Codex CLI 隔离环境中，已验证目标工作树归属和向普通源终端回信。Bot 主聊天身份依据本机只读数据和源码核对，尚未端到端验证 Bot 回传与唤醒。其他客户端、远程主机和 Windows 需另行测试。
-- 侧栏支持英文和简体中文。v0.2.0 的技能说明采用英文，要求主控和成员始终使用你当前的语言沟通。主控和成员都需要能读取技能文件。
+- 侧栏支持英文和简体中文。v0.2.1 的技能说明采用英文，要求主控和成员始终使用你当前的语言沟通。主控和成员都需要能读取技能文件。
 
 ## 安装技能
 
-插件与技能分别安装和更新。已有侧栏时，打开右上角「帮助」中的「安装 Skill」。侧栏会检查当前插件目录中的清单和技能文件。可使用与这份安装对应的命令，也可复制安装提示词发给 AI，让它核对来源、避免同名覆盖、验证安装结果，并且不启动蜂巢。
-
-使用本地源码时，先确认版本与目标插件一致，根目录中包含 `skills/agent-swarm/SKILL.md`，且客户端没有同名冲突。使用 [Vercel Labs skills CLI](https://github.com/vercel-labs/skills#quick-start) 需要 Node.js 22.20 或更高版本。在该源码根目录执行以下命令。
+使用 Node.js 22.20 或更高版本。以下命令为当前用户全局安装技能，供各项目使用。如有提示，请选择目标客户端。
 
 ```sh
-npx skills add . --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.2.1 --skill agent-swarm -g --copy
 ```
 
-`.` 指当前目录。帮助页生成的命令会填入当前安装包内技能的绝对路径，请在插件所在主机的可信目录中执行。`--copy` 保留独立副本，避免插件更新移除旧目录后技能失效。`-g` 表示安装到当前用户的全局技能目录，供不同项目使用。按提示选择目标客户端，或在命令末尾加 `--agent codex` [明确指定 Codex](https://github.com/vercel-labs/skills/blob/main/docs/commands.md)。安装工具也可能自动识别客户端。
-
-手动安装时，将整个 `skills/agent-swarm/` 目录复制到客户端的技能目录。若客户端读取 `~/.agents/skills`，复制后应能找到 `~/.agents/skills/agent-swarm/SKILL.md`。也可直接向原会话提供该文件的绝对路径，请 Agent 读取并执行。
+也可在侧栏「帮助 → 安装 Skill」中获取 AI 安装提示词，让助手核对来源和同名冲突，并在安装后验证技能，无需启动蜂巢。
 
 ## 在原会话继续或启动蜂巢
 
@@ -62,34 +58,19 @@ npx skills add . --skill agent-swarm -g --copy
 
 ## 安装可选侧栏
 
-**先检查来源和权限。** 插件通过 `trusted-worker` 以本机用户权限执行，可访问该账户能使用的文件和网络资源。它调用 Orca CLI 列出 Run、读取邮件、查询 Agent 和终端、发信、定位会话及打开浏览器窗格。只安装你信任的代码。帮助页的命令包含本机路径，分享前请脱敏。
-
-在已审阅的插件源码根目录执行以下命令。若 Orca 要求审批，先核对来源、版本、权限和指纹，再使用当次显示的审批命令。
+**先核对来源和权限。** [Agent Swarm v0.2.1](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.1) 通过 `trusted-worker` 以你的账户权限运行，可访问该账户能使用的文件和网络资源。插件通过 Orca CLI 读取 Run、邮件和终端状态，发送邮件、定位会话及打开浏览器窗格。
 
 ```sh
-orca plugin validate . --json
-orca plugin check . --json
-orca plugin install . --json
+orca plugin install cnzgray/orca-agent-swarm@v0.2.1 --json
 ```
 
-运行以下命令安装 [Agent Swarm v0.2.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.0)。第一条安装插件，第二条安装同版技能。
-
-```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.2.0 --json
-npx skills add cnzgray/orca-agent-swarm@v0.2.0 --skill agent-swarm -g --copy
-```
-
-运行 `orca plugin list --json`，从 `result.plugins` 找到目标安装。若有多份，请核对版本和来源。将下方 `PLUGIN_KEY` 替换为该项的完整 `pluginKey`。文件夹安装通常使用 `local.agent-swarm`，从上述 Git 仓库安装时请查找 `cnzgray.agent-swarm`，请以实际安装键为准。
+若 Orca 要求审批，请核对来源、版本、权限和指纹，再使用当次显示的审批命令。运行 `orca plugin list --json`，在 `result.plugins` 中核对来源和版本，将下方 `PLUGIN_KEY` 替换为对应的完整 `pluginKey`。
 
 ```sh
 orca plugin open PLUGIN_KEY --panel swarm --json
 ```
 
-### 确认技能和插件版本一致
-
-无论插件来自本地文件夹、Git 还是目录，都优先使用当前运行版本自带的技能。若侧栏无法核验安装包，先通过 `orca plugin list --json` 核对插件键、来源和版本，再使用已核实的同版本本地副本。目录镜像与作者仓库的提交 ID 可能不同。来源不明时请先向维护者确认。
-
-运行 `orca plugin update PLUGIN_KEY --json` 更新插件。按版本标签安装的 Git 插件会更新到最新版本标签，固定到具体提交的安装会保留该提交。升级到 v0.2.0 时可能需要批准用于保存归档偏好的 `storage:own` 权限。请核对实际安装版本并单独更新技能。旧版独立消息板的历史不会自动导入或删除，请保留仍需使用的资料。
+**升级与版本匹配。** 运行 `orca plugin update PLUGIN_KEY --json` 更新插件。按标签安装的插件会跟随最新版本标签，固定到具体提交的安装会保留该提交。升级时请核对新增权限，例如用于保存归档偏好的 `storage:own`。确认插件版本后，单独用相同版本标签更新技能。旧版独立消息板的历史不会自动导入或删除。
 
 ## 使用侧栏
 
@@ -109,7 +90,7 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 **请勿分享分屏链接。** 链接片段含该 Run 的访问令牌，持有令牌且能访问本机服务的人可以读信、发信和定位会话。服务仅监听 `127.0.0.1`，连续五分钟没有授权请求就会关闭。断开后可从侧栏重新展开。
 
 <details>
-<summary>Agent Swarm v0.2.0 截图</summary>
+<summary>Agent Swarm v0.2.1 截图</summary>
 
 ![蜂巢列表、任务概览与成员状态](assets/sidebar.png)
 
@@ -124,7 +105,7 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 - Worker 通过 CLI 参数传递发信正文和分屏链接，本机进程检查或诊断信息可能显示这些内容。分享截图时请隐藏地址栏，分享日志前请脱敏。
 - 归档通过 `storage:own` 将偏好保存在插件私有的本地存储中，重启后仍然生效。每个已归档的 Run 占用一个键，键中包含 Run ID，值为 `true`。恢复时删除对应的键。Orca 1.4.327 限制每个插件最多使用 1024 个键。
 - Orca 保存 Run 邮件。侧栏读取目标以 `[orca-swarm] ` 开头且未标为 legacy 的 Run，右括号后有一个空格。此前缀与登记主题 `orca-swarm:member` 是为兼容已有蜂巢而保留的内部协议字段。技能调用名为 `agent-swarm`。同一 Run 下的各邮箱可汇总查看，定向投递不提供私密隔离。请勿在简报和邮件中写入密钥。
-- 面板使用 `plugin:PLUGIN_KEY` 署名。只有当前安装键对应的邮件显示为面板，其他安装和旧署名保留原始地址。署名不能证明用户身份或授权新操作。
+- 面板使用 `plugin:PLUGIN_KEY` 署名。只有当前安装实例发出的邮件将发件人显示为「你」。其他安装实例和旧署名仍显示原始地址。署名不能证明用户身份或授权新操作。
 - 为恢复成员名单，Worker 按需将读取上限从 200 扩至 800、3200 和 12800。每个 Run 内首次有效登记绑定别名与终端。名单不完整时，先只联系已核实的主控，核对历史后再继续。
 - 回看更早的邮件时，将下方 R 替换为裸 Run ID，按需增大 limit。inbox 保留邮件的未读状态，可回看的范围取决于 Orca 保留的记录。
 

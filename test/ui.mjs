@@ -679,10 +679,10 @@ try {
   assert.equal(sent.at(-1).target, apiAddress);
   assert.equal(sent.at(-1).id, "run-1");
   assert.equal(sent.length, 3);
-  assert.equal(await page.locator("article").last().locator("b").innerText(), "面板 → @api");
+  assert.equal(await page.locator("article").last().locator("b").innerText(), "你 → @api");
   await tab(page,"network");
   assert.deepEqual(await page.locator("#graph path title").allTextContents().then(routes =>
-    routes.filter(route => route.startsWith("面板"))), ["面板 → @api × 1"]);
+    routes.filter(route => route.startsWith("你"))), ["你 → @api × 1"]);
   await tab(page,"board");
   assert.equal(await page.locator("article p b").count(), 0);
   assert.match(await page.locator("#postStatus").innerText(), /已入队/);
@@ -691,6 +691,40 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 340);
   if (process.env.SHOTS)
     await page.screenshot({ path: resolve(process.env.SHOTS, "sidebar.png"), fullPage: true });
+  async function verifyIdentity(target, lang) {
+    const who = lang === "zh" ? "你" : "You";
+    await tab(target, "board");
+    const message = target.locator('article[data-seq="5"]');
+    assert.equal(await message.locator("b").innerText(), who + " → @api");
+    assert.equal((await message.locator(".face").textContent()).trim(), "");
+    assert.equal(await message.locator('.face svg[aria-hidden="true"]').count(), 1);
+    await tab(target, "network");
+    const self = target.locator('#graph g[data-member="you"]');
+    assert.equal(await self.getAttribute("aria-label"), who);
+    assert.equal(await self.locator(".label").textContent(), who);
+    assert.equal(await self.locator(".initial").count(), 0);
+    const icon = self.locator('svg[aria-hidden="true"]');
+    assert.equal(await icon.evaluate(e => getComputedStyle(e).stroke === getComputedStyle(e).color), true);
+    assert.ok((await icon.locator("circle").boundingBox()).width >= 6);
+    await self.press(lang === "zh" ? "Space" : "Enter");
+    assert.equal(await self.getAttribute("aria-pressed"), "true");
+    assert.equal(await self.evaluate(e => e === document.activeElement), true);
+    assert.equal(await target.locator("#who b").textContent(), who);
+    assert.equal(await target.locator("#who button").count(), 0);
+    assert.equal(await target.locator("#graph path title").filter({hasText:who + " → @api × 1"}).count(), 1);
+  }
+  for (const lang of ["zh", "en"]) {
+    await switchLocale(lang);
+    await verifyIdentity(page, lang);
+    await sidebarViews("identity-" + lang);
+    await page.locator("#replay").click();
+    const event = page.locator("#event");
+    await event.getByText(lang === "zh" ? /你 → @api/ : /You → @api/).waitFor({timeout:6500});
+    await capture(page, "identity-replay-" + lang);
+    await tab(page, "board");
+    await sidebarViews("identity-board-" + lang);
+  }
+  await switchLocale("zh");
   await seed(2);
   await page.locator("#body").fill("私人草稿");
   late = true;
@@ -771,6 +805,7 @@ try {
   split.on("pageerror", (e) => errors.push(e.message));
   await split.goto(args[args.indexOf("--url") + 1]);
   await inspectViews(split,"zh-wide-light");
+  await verifyIdentity(split,"zh");
   await split.locator("#graph g").first().waitFor();
   assert.equal(await split.locator("#graph g").count(), 4);
   await checkTheme(split, "light");
@@ -792,6 +827,8 @@ try {
   assert.equal(await split.locator("#body").inputValue(), "split draft");
   await capture(split, "split-en-dark");
   await inspectViews(split,"en-wide-dark");
+  await verifyIdentity(split,"en");
+  await capture(split, "identity-split-en");
   await setTheme("light");
   await split.locator("#refresh").click();
   await split.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "light");
@@ -815,7 +852,7 @@ try {
   await split.locator("#body").fill("@api 仅发主控");
   await split.locator("#send").click();
   await split.getByText("@api 仅发主控").waitFor();
-  assert.equal(await split.locator("article").last().locator("b").innerText(), "面板 → @coordinator");
+  assert.equal(await split.locator("article").last().locator("b").innerText(), "你 → @coordinator");
   const deliveries = calls().filter(a => a[0] === "orchestration" && a[1] === "send");
   assert.deepEqual(deliveries.map(a => [a[a.indexOf("--run") + 1], a[a.indexOf("--to") + 1]]),
     [["run-1", "term_api"], ["run-2", "term_other"], ["run-1", "run:run-1"]]);
@@ -823,13 +860,25 @@ try {
   if (process.env.SHOTS)
     await split.screenshot({ path: resolve(process.env.SHOTS, "split.png"), fullPage: true });
   await split.close();
+  const other = "plugin:other.agent-swarm";
+  edit(data => data.mail["run-1"].push(mail("run-1", 7, other, "term_api", "另一安装的邮件")));
+  await reload();
+  for (const lang of ["en", "zh"]) {
+    await switchLocale(lang);
+    await verifyIdentity(page, lang);
+    assert.equal(await page.locator("#routes p").textContent(), other + " → @api × 1");
+    await tab(page, "board");
+    const external = page.locator('article[data-seq="7"]');
+    assert.equal(await external.locator("b").innerText(), other + " → @api");
+    assert.equal(await external.locator(".face svg").count(), 0);
+  }
   await recipient.selectOption(apiAddress);
   await body.fill("等待确认收件人");
   const feed = page.locator("#posts");
   const atBottom = () => feed.evaluate(e => e.scrollHeight - e.scrollTop - e.clientHeight < 3);
   edit(data => {
     const rows = data.mail["run-1"];
-    for (let seq = 7; seq <= 48; seq++)
+    for (let seq = 8; seq <= 48; seq++)
       rows.push(mail("run-1", seq, "term_api", "term_review", "检查记录 " + seq));
     rows.push({...mail("run-1",49,"term_api","run:run-1","已核对"), subject:"[done] api"});
     rows.push({...mail("run-1",50,"term_review","run:run-1","等待确认"), subject:"[blocked] review"});
@@ -901,7 +950,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "PASS dates/archive/restart/restore/storage-errors/filtering/IME/order/focus-return/typography/four-views/replay/progress/scroll-anchor/locale/fallback/split-locale/empty/help/skill-install-copy/list/detail/focus/native-mail/explicit-recipient/escape/failed-switch/stale-response/draft/split",
+    "PASS self-identity/other-installation/dates/archive/restart/restore/storage-errors/filtering/IME/order/focus-return/typography/four-views/replay/progress/scroll-anchor/locale/fallback/split-locale/empty/help/skill-install-copy/list/detail/focus/native-mail/explicit-recipient/escape/failed-switch/stale-response/draft/split",
   );
 } finally {
   await browser.close();

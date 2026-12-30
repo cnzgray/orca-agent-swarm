@@ -12,21 +12,17 @@ Start where you discussed the plan. A coordinator in the target Orca workspace a
 
 - Use Orca **1.4.327 or later** on the local host. Run `orca --version` to check the CLI. Each participating terminal needs its own `ORCA_TERMINAL_HANDLE`. A Bot Home Chat uses its verified chat identity.
 - On macOS with Orca 1.4.327 and Codex CLI, isolated tests verified target worktree placement and a return message to an ordinary source terminal. Bot Home identity checks rely on read-only host data and source inspection. End-to-end Bot delivery and wake-up remain unverified. Other clients, remote hosts and Windows need separate testing.
-- The sidebar supports English and Simplified Chinese. The v0.2.0 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
+- The sidebar supports English and Simplified Chinese. The v0.2.1 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
 
 ## Install the skill
 
-The plugin and skill install and update separately. If you already have the sidebar, open **Help → Install the skill**. The sidebar checks the manifest and skill file in the running plugin’s directory. Use the command for that copy when available, or copy the installation prompt for your AI assistant. It asks the assistant to verify the source, avoid overwriting another skill, and check the installation without starting a swarm.
-
-For a local checkout, confirm it contains `skills/agent-swarm/SKILL.md` and matches the plugin version you intend to use. Check for an existing skill with the same name. From the checkout root, run the [Vercel Labs skills CLI](https://github.com/vercel-labs/skills#quick-start) with Node.js 22.20 or later.
+Use Node.js 22.20 or later. This command installs the skill across projects for your user account. Select your client if prompted.
 
 ```sh
-npx skills add . --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.2.1 --skill agent-swarm -g --copy
 ```
 
-The dot selects this directory. The sidebar supplies the installed package’s absolute skill path instead. Run its command in a trusted directory on the plugin host. The `--copy` flag keeps the skill usable if an update removes the old package. The `-g` flag makes the skill available across projects for your user account. Select the client when prompted or append `--agent codex` to [target Codex explicitly](https://github.com/vercel-labs/skills/blob/main/docs/commands.md). The installer may detect a client automatically.
-
-For manual setup, copy the entire `skills/agent-swarm/` directory into your client’s skills directory. For clients that read `~/.agents/skills`, the resulting file is `~/.agents/skills/agent-swarm/SKILL.md`. You can also give the session the file’s absolute path and ask it to read the instructions directly.
+Alternatively, **Help → Install the skill** in the sidebar offers an AI prompt that asks your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
 
 ## Continue or start in your session
 
@@ -62,34 +58,19 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** The plugin runs a `trusted-worker` with your local account’s permissions. It calls the Orca CLI to list Runs, read mail, inspect agents and terminals, send messages, switch sessions and open a browser pane. The worker can access files and network resources available to your account. Only install code you trust. The command in Help contains a local path. Redact it before sharing.
-
-From a reviewed copy of the plugin root, run these commands. If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays.
+**Review the source and permissions first.** [Agent Swarm v0.2.1](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.1) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
 
 ```sh
-orca plugin validate . --json
-orca plugin check . --json
-orca plugin install . --json
+orca plugin install cnzgray/orca-agent-swarm@v0.2.1 --json
 ```
 
-Run these commands to install [Agent Swarm v0.2.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.2.0). The first installs the plugin and the second installs the matching skill.
-
-```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.2.0 --json
-npx skills add cnzgray/orca-agent-swarm@v0.2.0 --skill agent-swarm -g --copy
-```
-
-Run `orca plugin list --json` and find the intended entry in `result.plugins`. Check its version and source, especially if several copies are installed. Replace `PLUGIN_KEY` below with its full `pluginKey`. A folder install typically uses `local.agent-swarm`. For the Git installation, look for `cnzgray.agent-swarm`. Check the installed key before using it.
+If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays. Run `orca plugin list --json`, check the source and version in `result.plugins` and replace `PLUGIN_KEY` below with the matching entry’s full `pluginKey`.
 
 ```sh
 orca plugin open PLUGIN_KEY --panel swarm --json
 ```
 
-### Match the skill to the installed version
-
-For a folder, Git or catalog install, prefer the skill bundled with the running plugin. If the sidebar cannot verify the package, check the plugin key, source and version in `orca plugin list --json`. Use a verified local copy of that version. A catalog mirror can have different commit IDs from the author’s repository. If the source is ambiguous, ask the maintainer before installing.
-
-Use `orca plugin update PLUGIN_KEY --json` to update the plugin. Git installs from version tags follow the newest version tag. Installs pinned to a commit stay there. Upgrading to v0.2.0 may require approval for `storage:own` to save archive preferences. Verify the installed version and update the skill separately. Keep any previous standalone board data you need. The plugin neither imports nor deletes that history.
+**Updates and version matching.** Run `orca plugin update PLUGIN_KEY --json` to update the plugin. Tag installs follow the newest version tag. Commit pins stay in place. Review new permissions such as `storage:own` for archive preferences. Verify the installed version and update the skill separately using the same tag. The plugin neither imports nor deletes history from the old standalone board.
 
 ## Using the sidebar
 
@@ -109,7 +90,7 @@ Use `orca plugin update PLUGIN_KEY --json` to update the plugin. Git installs fr
 **Keep the split URL private.** Its fragment contains a bearer token for this Run. Anyone with the token and local access can read mail, send messages and focus sessions. The server listens on `127.0.0.1` and closes after five minutes without authorized requests. Reopen the pane from the sidebar if it disconnects.
 
 <details>
-<summary>Agent Swarm v0.2.0 screenshots</summary>
+<summary>Agent Swarm v0.2.1 screenshots</summary>
 
 ![Swarm list, task overview and member status](assets/sidebar.png)
 
@@ -124,7 +105,7 @@ Use `orca plugin update PLUGIN_KEY --json` to update the plugin. Git installs fr
 - The worker passes outgoing message bodies and split URLs as CLI arguments. Local process inspection or diagnostics may expose them. Hide the address bar in screenshots and redact logs before sharing.
 - Archiving uses `storage:own` to keep preferences in the plugin’s private local storage across restarts. Each archived Run uses one key containing its ID with the value `true`. Restoring the Run removes that key. Orca 1.4.327 allows 1,024 keys per plugin.
 - Orca stores Run mail. The sidebar reads marked, non-legacy Runs whose objectives start with `[orca-swarm] ` including the trailing space. This prefix and the registration subject `orca-swarm:member` are internal protocol fields preserved for existing swarms. Invoke the skill as `agent-swarm`. A Run view can include mail from all its mailboxes. Direct delivery gives no privacy guarantee within the Run. Keep secrets out of briefs and messages.
-- Panel messages use `plugin:PLUGIN_KEY` as their sender. A sender label alone cannot authenticate a person or authorize a new action. Only the current key is labeled as the panel. Other keys, including older sender addresses, remain visible as raw addresses.
+- Panel messages use `plugin:PLUGIN_KEY` as their sender. A sender label alone cannot authenticate a person or authorize a new action. Only messages from the current plugin installation show **You** as the sender. Messages from other installations and older sender addresses show the original address.
 - To rebuild the roster, the worker reads up to 200, 800, 3,200 or 12,800 messages as needed. The first valid registration binds a name to a terminal within a Run. If the roster is incomplete, contact only the verified coordinator until the history can be checked.
 - For earlier mail, replace R with the bare Run ID and increase the limit as needed. Reading the inbox leaves unread status intact. Orca determines how much history remains available.
 
