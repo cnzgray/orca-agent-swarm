@@ -85,11 +85,68 @@ export async function serve(id, request, getLocale = () => "en") {
   return { url: origin + "/#" + token, server };
 }
 
+// Each Run has its own key in Orca's plugin-private store. No paths, mail or
+// terminal details are persisted. Serialize opposite requests for the same ID
+// before run-show so a slow validation cannot reverse their order.
+function archives(storage) {
+  const pending = new Map();
+  const key = (id) => "archived:" + id;
+  const failure = (locale) =>
+    Error(
+      locale === "zh-CN"
+        ? "无法确认本地归档状态，请检查插件存储权限或容量并刷新。"
+        : "Could not verify local archives. Check plugin storage permissions or capacity and refresh.",
+    );
+
+  async function keys(locale) {
+    try {
+      const values = await storage.keys();
+      if (!Array.isArray(values)) throw Error();
+      return new Set(values);
+    } catch {
+      throw failure(locale);
+    }
+  }
+  async function update(id, archived, locale) {
+    const { run } = await orca(locale, "orchestration", "run-show", "--id", id, "--full");
+    if (run?.id !== id || run.legacy || !run.objective?.startsWith("[orca-swarm] "))
+      throw Error(copyFor(locale).notFound);
+    try {
+      if (archived) await storage.set(key(id), true);
+      else await storage.delete(key(id));
+    } catch {
+      throw failure(locale);
+    }
+    if ((await keys(locale)).has(key(id)) !== archived) throw failure(locale);
+    return { id, archived };
+  }
+  return {
+    async list(rows, locale) {
+      const stored = await keys(locale);
+      return rows.map((row) => ({ ...row, archived: stored.has(key(row.id)) }));
+    },
+    async set(id, archived, locale) {
+      if (typeof id !== "string" || key(id).length > 256 || !/^run[_-][\w-]+$/.test(id))
+        throw Error(copyFor(locale).missingRun);
+      if (typeof archived !== "boolean") throw Error(copyFor(locale).invalid);
+      const prior = pending.get(id) ?? Promise.resolve();
+      const next = prior.catch(() => {}).then(() => update(id, archived, locale));
+      pending.set(id, next);
+      try {
+        return await next;
+      } finally {
+        if (pending.get(id) === next) pending.delete(id);
+      }
+    },
+  };
+}
+
 let dispose;
 export function deactivate() {
   dispose?.();
 }
 export default function activate(api) {
+  const archive = archives(api.storage);
   const boards = new Map();
   const maps = new Map();
   dispose = () => {
@@ -97,7 +154,15 @@ export default function activate(api) {
   };
   let theme;
   let splitLocale = "en";
-  async function request({ action, id, body, target, theme: panelTheme, locale: requestedLocale }) {
+  async function request({
+    action,
+    id,
+    archived,
+    body,
+    target,
+    theme: panelTheme,
+    locale: requestedLocale,
+  }) {
     const locale = language(requestedLocale);
     const text = copyFor(locale);
     if (action === "skillSource") return skillSource(locale);
@@ -107,7 +172,8 @@ export default function activate(api) {
     const b = boards.get(locale);
     if (action === "theme" || action === "split") theme = panelTheme;
     if (action === "theme") return true;
-    if (action === "list") return b.list();
+    if (action === "list") return archive.list(await b.list(), locale);
+    if (action === "archive") return archive.set(id, archived, locale);
     if (action === "view") return b.view(id);
     if (action === "post") return b.post(id, target, body);
     if (action === "focus") {

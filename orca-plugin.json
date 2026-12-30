@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-swarm",
   "name": "Agent Swarm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Track agents across Orca runs, see who exchanged messages, and send mail to individual teammates from the sidebar.",
   "license": "MIT",
   "icon": "assets/icon.png",
@@ -13,19 +13,20 @@
   "screenshots": [
     {
       "path": "assets/sidebar.png",
-      "alt": "A list of five swarms beside English and Chinese sidebar views showing each agent’s task and status."
+      "alt": "Swarm list, task overview and member status"
     },
     {
       "path": "assets/map.png",
-      "alt": "The offline maps team’s mail graph highlights messages to and from atlas alongside recent run mail."
+      "alt": "Directed message replay in the relationship graph"
     },
     {
       "path": "assets/mail.png",
-      "alt": "A message addressed to review in light mode and its queued receipt in dark mode, with read status still unknown."
+      "alt": "Board with a selected recipient and queued message receipt"
     }
   ],
   "engines": { "orca": ">=1.4.327" },
   "execution": "trusted-worker",
+  "capabilities": [{ "kind": "storage:own" }],
   "main": "worker.mjs",
   "contributes": {
     "panels": [

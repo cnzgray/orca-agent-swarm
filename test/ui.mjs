@@ -8,8 +8,25 @@ import activate, { deactivate } from "../worker.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 try {
-  let request;
-  activate({ panels: { handle: (_, fn) => (request = fn) } });
+  let request, rejectStorage = false, holdList;
+  const preferences = new Map();
+  function startWorker() {
+    activate({
+      panels: { handle: (_, fn) => (request = fn) },
+      storage: {
+        keys: async () => [...preferences.keys()],
+        async set(key, value) {
+          if (rejectStorage) throw Error("write rejected");
+          preferences.set(key, value);
+        },
+        async delete(key) {
+          if (rejectStorage) throw Error("delete rejected");
+          preferences.delete(key);
+        },
+      },
+    });
+  }
+  startWorker();
   const page = await browser.newPage({ viewport: { width: 340, height: 880 } });
   page.setDefaultTimeout(5000);
   const errors = [];
@@ -17,6 +34,18 @@ try {
   async function capture(target, name) {
     const { width } = target.viewportSize();
     assert.equal(await target.evaluate(() => document.documentElement.scrollWidth), width);
+    if (target === page && name.startsWith("dates-")) {
+      const metrics = await target.locator(".dates").evaluateAll(groups => groups.map(group => {
+        const [a, b] = group.children;
+        return [a.offsetTop === b.offsetTop, ...[a, b].map(stamp =>
+          stamp.scrollWidth <= stamp.clientWidth &&
+          stamp.getBoundingClientRect().right <= group.getBoundingClientRect().right + 1)];
+      }));
+      assert.equal(metrics.length, 4);
+      assert.ok(await page.locator(".suffix").evaluateAll(tags =>
+        tags.length === 2 && tags.every(tag => tag.offsetHeight <= 20)));
+      for (const result of metrics) assert.deepEqual(result, [width === 461, true, true]);
+    }
     if (process.env.SHOTS)
       await target.screenshot({ path: resolve(process.env.SHOTS, name + ".png"), fullPage: true });
   }
@@ -30,6 +59,7 @@ try {
     }
     await page.setViewportSize({ width: 340, height: 880 });
   }
+  let directory;
   const sent = [];
   const local = { root: "/Demo/Agent Swarm", version: "0.1.0", pluginKey: "local.agent-swarm" };
   let skillSource = local;
@@ -47,6 +77,14 @@ try {
     release = resolve;
   });
   await page.exposeFunction("panelRequest", async (_, params) => {
+    if (params.action === "list" && holdList) {
+      const wait = holdList;
+      holdList = null;
+      const snapshot = await request(params);
+      await wait();
+      return snapshot;
+    }
+    if (params.action === "list" && directory) return directory;
     if (params.action === "skillSource") {
       if (!skillSource) throw Error("unavailable");
       return skillSource;
@@ -106,7 +144,7 @@ try {
   assert.doesNotMatch(await page.locator("#home").innerText(), /0 个蜂巢/);
   assert.equal(await page.locator("#home h2").innerText(), "还没有蜂巢");
   assert.match(await page.locator("#home p").innerText(), /右上角.*帮助/);
-  assert.equal(await page.locator("#home button, #home a, #home code, #home [role=status]").count(), 0);
+  assert.equal(await page.locator("#home button:visible, #home a:visible, #home code:visible, #home [role=status]:visible").count(), 0);
   const copy = page.getByRole("button", { name: "复制启动示例" });
   const help = page.getByRole("button", { name: "帮助", exact: true });
   const refresh = page.getByRole("button", { name: "刷新", exact: true });
@@ -114,7 +152,7 @@ try {
   const animation = () => refreshIcon.evaluate(svg => getComputedStyle(svg).animationName);
   assert.equal(await refresh.getAttribute("title"), "刷新");
   assert.equal(await refresh.innerText(), "");
-  assert.deepEqual(await refresh.evaluate(b => [b.offsetWidth, b.offsetHeight]), [34, 34]);
+  assert.deepEqual(await refresh.evaluate(b => [b.offsetWidth, b.offsetHeight]), [30, 30]);
   assert.equal(await animation(), "none");
   assert.equal(await help.count(), 1);
   assert.equal(await help.getAttribute("title"), "帮助");
@@ -250,13 +288,268 @@ try {
   await page.setViewportSize({ width: 340, height: 880 });
   await seed();
   await page.locator("#back").click();
-  await page.getByText("1 个蜂巢 · 最近动态").waitFor();
+  await page.locator(".run").waitFor();
   await sidebarViews("list");
   await switchLocale("en-US");
-  await page.getByText("1 swarm · Recent activity").waitFor();
+  await page.getByRole("searchbox", { name: "Search title or Run ID" }).waitFor();
   await sidebarViews("list-en");
   await switchLocale("zh");
+  const search = page.locator("#query"), sort = page.locator("#order");
+  const runIds = () => page.locator(".run").evaluateAll(rows => rows.map(r => r.dataset.run));
+  const reload = async () => {
+    await page.waitForFunction(() => loading === -1);
+    await page.evaluate(() => refresh());
+  };
+  // Two identically named Runs. One has no mail and no registered workers.
+  seed(3);
+  edit(data => {
+    data.runs[1].objective = data.runs[0].objective;
+    data.mail["run-3"] = [];
+  });
+  await reload();
+  const archive = page.locator('[data-archive="run-3"]');
+  const archived = page.locator("#archived"), current = page.locator("#current");
+  assert.match(await archive.getAttribute("title"), /归档.*仅整理列表.*复用/);
+  assert.equal(await page.locator(".run .archive").count(), 0);
+  await sort.selectOption("size");
+  await search.fill("会话");
+  rejectStorage = true;
+  await archive.press("Enter");
+  await page.locator("#actionError").waitFor();
+  assert.equal(await archive.evaluate(e => e === document.activeElement), true);
+  assert.deepEqual(await runIds(), ["run-1","run-3"]);
+  assert.equal(preferences.size, 0);
+  rejectStorage = false;
+  let releaseList, snapshotReady;
+  const snapshot = new Promise(resolve => { snapshotReady = resolve; });
+  holdList = () => new Promise(resolve => { releaseList = resolve; snapshotReady(); });
+  const staleList = reload();
+  await snapshot;
+  await archive.press("Space");
+  await archive.waitFor({state:"detached"});
+  releaseList();
+  await staleList;
+  assert.deepEqual(await runIds(), ["run-1"]);
+  assert.equal(await page.locator(".run:focus").count(), 1);
+  assert.equal(await page.locator(".suffix").innerText(), "un-1");
+  await archived.click();
+  assert.deepEqual(await runIds(), ["run-3"]);
+  assert.equal(await search.inputValue(), "会话");
+  assert.equal(await sort.inputValue(), "size");
   await page.locator(".run").click();
+  await page.locator("#title").waitFor();
+  assert.equal(await page.locator("#run").textContent(), "run-3");
+  assert.equal(await page.locator("#posts article").count(), 0);
+  await page.locator("#back").click();
+  await archive.waitFor();
+  assert.equal(await archived.getAttribute("aria-pressed"), "true");
+  await current.click();
+  await search.fill("");
+  await page.locator('[data-archive="run-1"]').click();
+  await page.locator("#noMatches").waitFor();
+  assert.equal(await archived.evaluate(e => e === document.activeElement), true);
+  assert.equal(preferences.size, 2);
+  await sidebarViews("all-archived");
+  deactivate();
+  startWorker();
+  await page.reload();
+  await page.locator("#emptyGroup").waitFor();
+  assert.match(await page.locator("#emptyGroup").innerText(), /已归档.*恢复/);
+  assert.deepEqual(await runIds(), []);
+  await archived.click();
+  const emptyDates = page.locator('[data-run="run-3"] time');
+  assert.equal(await emptyDates.count(), 2);
+  assert.equal(await emptyDates.first().getAttribute("datetime"), await emptyDates.last().getAttribute("datetime"));
+  assert.equal(await emptyDates.locator("svg").count(), 2);
+  assert.deepEqual(await emptyDates.locator(".dateLabel").allTextContents(), ["创建", "更新"]);
+  await sidebarViews("archived");
+  await switchLocale("en");
+  await sidebarViews("archived-en");
+  assert.match(await archive.getAttribute("aria-label"), /^Restore .*run-3$/);
+  assert.match(await page.locator("#archiveHint").innerText(), /can be reused/);
+  rejectStorage = true;
+  await archive.click();
+  await page.locator("#actionError").waitFor();
+  assert.equal(preferences.size, 2);
+  assert.equal((await runIds()).length, 2);
+  rejectStorage = false;
+  await archive.press("Enter");
+  await archive.waitFor({state:"detached"});
+  await page.locator('[data-archive="run-1"]').click();
+  await page.locator("#noMatches").waitFor();
+  assert.equal(preferences.size, 0);
+  assert.equal(await current.evaluate(e => e === document.activeElement), true);
+  await current.click();
+  await reload();
+  assert.deepEqual(await runIds(), ["run-1","run-3"]);
+  await switchLocale("zh");
+  edit(data => {
+    data.runs = data.runs.filter(r => r.id !== "run-3");
+    delete data.mail["run-3"];
+  });
+  const row = (id, title, size, activity, created) => ({
+    id, title, size, count: size * 3, historyComplete: true,
+    last: Date.UTC(2026, 10, 10, activity), created: Date.UTC(2026, 10, 9, created),
+  });
+  const createdAt = Date.UTC(2025, 11, 17, 9, 14, 12), updatedAt = Date.UTC(2026, 0, 3, 6, 28, 47);
+  const duplicate = "Offline maps · Navigation and route planning for multilingual city guides";
+  for (const lang of ["zh", "en"]) {
+    await switchLocale(lang);
+    const zh = lang === "zh";
+    const name = zh ? "离线地图 · 城市导航、路线规划与多语言搜索体验优化" : duplicate;
+    directory = [
+      { ...row("run-a0123", name, 5, 9, 4), created:createdAt, last:updatedAt },
+      { ...row("run-b0123", name, 3, 11, 3), created:updatedAt, last:updatedAt },
+      row("run-design", zh ? "设计系统 · 夜间模式" : "Design system · Dark mode", 4, 13, 8),
+      { ...row("run-guide", zh ? "城市指南 · 内容校对" : "City guide · Editorial review", 1, 8, 8),
+        count:0, created:createdAt, last:createdAt },
+    ];
+    await reload();
+    await sidebarViews("dates-" + lang);
+    const dates = page.locator('[data-run="run-a0123"] time');
+    assert.deepEqual(await dates.locator(".dateLabel").allTextContents(), zh ? ["创建","更新"] : ["Created","Updated"]);
+    for (const [i, ms] of [createdAt, updatedAt].entries()) {
+      const stamp = dates.nth(i);
+      assert.equal(await stamp.getAttribute("datetime"), new Date(ms).toISOString());
+      assert.match(await stamp.innerText(), i ? /2026-01-\d\d \d\d:\d\d/ : /2025-12-\d\d \d\d:\d\d/);
+      const title = await stamp.getAttribute("title");
+      assert.equal(await stamp.getAttribute("aria-label"), title);
+      assert.match(title, i ? /:47/ : /:12/);
+      const rowButton = page.locator('[data-run="run-a0123"]');
+      assert.ok((await rowButton.ariaSnapshot()).includes(title));
+    }
+    directory[0].created = null;
+    directory[0].last = null;
+    directory[1].created = -1;
+    await reload();
+    assert.deepEqual(await dates.locator("span:last-child").allTextContents(), Array(2).fill(zh ? "未知" : "Unknown"));
+    assert.equal((await runIds()).at(-1), "run-a0123");
+    await sort.selectOption("created");
+    assert.equal((await runIds()).at(-1), "run-a0123");
+    await sort.selectOption("recent");
+  }
+  await switchLocale("zh");
+  const longTitle = "Design review · " + "Offline map rendering and navigation ".repeat(5);
+  directory = [
+    row("run-1", "地图同步", 4, 8, 6),
+    row("demo-a0001", "Release notes", 2, 11, 9),
+    row("demo-b0001", "Release notes", 6, 11, 2),
+    { ...row("demo-archive", longTitle, 20, 9, 11), historyComplete: false },
+  ];
+  await reload();
+  assert.deepEqual(await runIds(), ["demo-a0001", "demo-b0001", "demo-archive", "run-1"]);
+  assert.deepEqual(await page.locator(".suffix").allTextContents(), ["a0001", "b0001"]);
+  assert.equal(await page.locator('[data-run="demo-archive"]').getAttribute("title"), longTitle + "\ndemo-archive");
+  assert.equal(await sort.locator("option:checked").innerText(), "最近动态");
+  await sidebarViews("directory");
+  await switchLocale("en");
+  assert.equal(await sort.locator("option:checked").innerText(), "Recent activity");
+  await sidebarViews("directory-en");
+  await sort.selectOption("created");
+  assert.deepEqual(await runIds(), ["demo-archive", "demo-a0001", "run-1", "demo-b0001"]);
+  await sort.selectOption("name");
+  assert.equal((await runIds())[0], "demo-archive");
+  await sort.selectOption("size");
+  assert.deepEqual(await runIds(), ["demo-b0001", "run-1", "demo-a0001", "demo-archive"]);
+  await search.fill("MO-A0001");
+  assert.deepEqual(await runIds(), ["demo-a0001"]);
+  assert.equal(await page.locator(".suffix").innerText(), "a0001");
+  await search.fill("ReLeAse");
+  await search.evaluate(e => e.setSelectionRange(1, 4));
+  directory[1].count++;
+  await reload();
+  assert.deepEqual(await search.evaluate(e => [e === document.activeElement, e.selectionStart, e.selectionEnd]), [true,1,4]);
+  assert.deepEqual(await runIds(), ["demo-b0001", "demo-a0001"]);
+  await switchLocale("zh");
+  await search.evaluate(e => {
+    e.dispatchEvent(new CompositionEvent("compositionstart"));
+    e.value = "ditu";
+    e.dispatchEvent(new InputEvent("input", {isComposing:true}));
+  });
+  directory[1].count++;
+  await reload();
+  assert.equal((await runIds()).length, 2);
+  await search.evaluate(e => {
+    e.value = "地图";
+    e.dispatchEvent(new CompositionEvent("compositionend"));
+  });
+  assert.deepEqual(await runIds(), ["run-1"]);
+  await page.locator(".run").click();
+  await page.locator("#title").waitFor();
+  await page.locator("#back").click();
+  await page.locator(".run").waitFor();
+  assert.equal(await page.locator(".run:focus").count(), 1);
+  assert.equal(await search.inputValue(), "地图");
+  await search.fill("不存在");
+  await sidebarViews("no-matches");
+  await page.locator("#clearQuery").click();
+  assert.equal(await search.evaluate(e => e === document.activeElement), true);
+  assert.equal(await sort.inputValue(), "size");
+  assert.equal((await runIds()).length, 4);
+  await sort.selectOption("recent");
+  directory.push(...Array.from({length: 20}, (_, i) => row("more-" + i, "地图 " + i, 2, 10, 2)));
+  await reload();
+  await search.fill("地图");
+  const originalRun = page.locator('[data-run="run-1"]');
+  await originalRun.scrollIntoViewIfNeeded();
+  const scrollTop = () => page.locator("#results").evaluate(e => e.scrollTop);
+  const position = await scrollTop();
+  assert.ok(position > 0);
+  await originalRun.click();
+  await page.locator("#title").waitFor();
+  await page.locator("#back").click();
+  await originalRun.waitFor();
+  assert.equal(await scrollTop(), position);
+  assert.equal(await originalRun.evaluate(e => e === document.activeElement), true);
+  await originalRun.click();
+  await page.locator("#title").waitFor();
+  directory.shift();
+  await page.locator("#back").click();
+  await search.waitFor();
+  assert.equal(await search.evaluate(e => e === document.activeElement), true);
+  await search.fill("");
+  directory = null;
+  await reload();
+  await page.locator(".run").click();
+  async function tab(target, name) {
+    const control = target.locator("#tab-" + name);
+    await control.click();
+    assert.equal(await control.getAttribute("aria-selected"), "true");
+    await target.locator("#" + name).waitFor();
+  }
+  const views = ["overview", "board", "members", "network"];
+  async function inspectViews(target, prefix) {
+    for (const view of views) {
+      await tab(target, view);
+      await capture(target, prefix + "-" + view);
+      assert.ok(await target.locator("#bar").evaluate(e => e.scrollWidth <= e.clientWidth));
+    }
+  }
+  await page.locator("#tasks .assignment").first().waitFor();
+  assert.equal(await page.locator("#segments i").count(), 2);
+  assert.match(await page.locator("#summary").innerText(),/0\/2/);
+  assert.match(await page.locator("#meta").innerText(), /^3 位成员 · 已读取 4 封邮件/);
+  for (const lang of ["zh", "en"]) {
+    await switchLocale(lang);
+    for (const width of [320,461]) {
+      await page.setViewportSize({width,height:760});
+      for (const mode of ["light","dark"]) {
+        await setTheme(mode);
+        await inspectViews(page,[lang,width,mode].join("-"));
+      }
+    }
+  }
+  await switchLocale("zh");
+  await page.setViewportSize({width:340,height:880});
+  await page.locator("#replay").click();
+  assert.match(await page.locator("#event").innerText(),/#1 .*@coordinator → @api/);
+  await page.locator("#event").getByText(/#2 /).waitFor();
+  await page.locator("#replay").click();
+  assert.equal(await page.locator("#event").innerText(),"");
+  await page.locator("#replay").click();
+  await tab(page,"members");
+  assert.equal(await page.locator("#event").textContent(),"");
+  await page.locator("#tab-members").press("ArrowRight");
   const api = page.locator('#graph g[aria-label="@api"]');
   await api.press("Space");
   assert.equal(await api.getAttribute("aria-pressed"), "true");
@@ -264,6 +557,8 @@ try {
   await page.locator("#graph g").first().press("Enter");
   assert.equal(await page.locator("#graph g").first().evaluate(node => document.activeElement === node), true);
   assert.equal(await page.locator("#who").getByText("梳理跨端会话同步").count(), 0);
+  await page.locator("#detail").getByText(/最近 200 封/).waitFor();
+  await tab(page,"board");
   await page.getByRole("textbox", { name: "邮件正文" }).waitFor();
   const recipient = page.getByRole("combobox", { name: "收件人" });
   const body = page.locator("#body");
@@ -271,7 +566,7 @@ try {
   assert.equal(await recipient.inputValue(), "");
   assert.equal(await page.locator("#posts article").count(), 4);
   assert.match(await page.locator("#count").innerText(), /最近 40 封/);
-  await page.locator("#detail").getByText(/最近 200 封/).waitFor();
+  assert.deepEqual(await page.locator("#posts article").evaluateAll(rows => rows.map(e=>e.dataset.seq)),["1","2","3","4"]);
   await body.fill("@api @all 无收件人");
   assert.equal(await send.isDisabled(), true);
   await page.locator("#form").evaluate(form => form.dispatchEvent(new Event("submit", {cancelable:true})));
@@ -283,14 +578,14 @@ try {
   await recipient.selectOption(apiAddress);
   assert.equal(await send.isDisabled(), true);
   await body.fill("切换语言时保留草稿");
-  const initialTime = await page.locator("article time").first().innerText();
+  const initialTime = await page.locator("article time").last().innerText();
   await switchLocale("de-DE");
   assert.equal(await page.locator("#recipient").inputValue(), apiAddress);
   assert.equal(await body.inputValue(), "切换语言时保留草稿");
   assert.equal(await page.locator("#title").innerText(), "梳理跨端会话同步");
-  assert.match(await page.locator("article").first().innerText(), /需要确认会话迁移范围/);
-  assert.match(await page.locator("article time").first().innerText(), /Queued/);
-  assert.notEqual((await page.locator("article time").first().innerText()).split(" · ")[0], initialTime.split(" · ")[0]);
+  assert.match(await page.locator("article").last().innerText(), /需要确认会话迁移范围/);
+  assert.match(await page.locator("article time").last().innerText(), /Queued/);
+  assert.notEqual((await page.locator("article time").last().innerText()).split(" · ")[0], initialTime.split(" · ")[0]);
   await page.getByRole("textbox", {name:"Message body"}).waitFor();
   await sidebarViews("detail-en");
   await switchLocale("zh-CN");
@@ -302,12 +597,14 @@ try {
   await page.getByText(/还没有邮件/).waitFor();
   assert.equal(await page.locator("#count").innerText(), "");
   assert.equal(await recipient.inputValue(), "");
+  await tab(page,"network");
   for (const i of [1, 2]) {
     assert.match(await page.locator("#graph g").nth(i).textContent(), new RegExp("…000" + i));
-    assert.ok((await page.locator("#roster button").nth(i).innerText()).includes("same-prefix-member-0000" + i));
+    assert.ok((await page.locator("#roster .member").nth(i).textContent()).includes("same-prefix-member-0000" + i));
   }
   await page.setViewportSize({ width: 320, height: 520 });
   await capture(page, "long-names-empty-feed");
+  await tab(page,"board");
   longNames = false;
   await page.locator("#refresh").click();
   await page.locator("article").first().waitFor();
@@ -352,10 +649,11 @@ try {
   assert.match(await page.locator("#postStatus").innerText(), /已向 @coordinator 发送/);
   await capture(page, "refresh-recovered");
   await page.setViewportSize({ width: 340, height: 880 });
-  await page.locator("#roster button").nth(1).click();
+  await tab(page,"members");
+  await page.locator("#roster .member").nth(1).click();
   await page.getByRole("button", { name: "定位会话" }).click();
-  assert.equal(await recipient.inputValue(), "run:run-1");
-  await page.getByText("设为收件人", { exact: true }).click();
+  assert.equal(await page.locator("#recipient").inputValue(), "run:run-1");
+  await page.getByRole("button", { name: "设为收件人" }).click();
   assert.equal(await recipient.inputValue(), apiAddress);
   await body.fill("@review @all <b>test</b>");
   let releaseView;
@@ -381,9 +679,11 @@ try {
   assert.equal(sent.at(-1).target, apiAddress);
   assert.equal(sent.at(-1).id, "run-1");
   assert.equal(sent.length, 3);
-  assert.equal(await page.locator("article").first().locator("b").innerText(), "面板 → @api");
+  assert.equal(await page.locator("article").last().locator("b").innerText(), "面板 → @api");
+  await tab(page,"network");
   assert.deepEqual(await page.locator("#graph path title").allTextContents().then(routes =>
     routes.filter(route => route.startsWith("面板"))), ["面板 → @api × 1"]);
+  await tab(page,"board");
   assert.equal(await page.locator("article p b").count(), 0);
   assert.match(await page.locator("#postStatus").innerText(), /已入队/);
   assert.equal(await page.locator("#postStatus.warn").count(), 0);
@@ -397,7 +697,7 @@ try {
   await page.locator("#send").click();
   await page.locator("#back").click();
   failure = true;
-  await page.getByText("2 个蜂巢 · 最近动态").waitFor();
+  await page.locator(".run").nth(1).waitFor();
   await sidebarViews("runs");
   await page.getByText("第二组").click();
   await page.getByText(/view failed/).waitFor();
@@ -415,13 +715,14 @@ try {
   await page.locator("#refresh").click();
   await page.locator("#back").click();
   await page.getByText("梳理跨端会话同步", { exact: true }).first().click();
-  await page.locator("#graph g").first().waitFor();
+  await page.locator("#tasks .assignment").first().waitFor();
   release();
   await page.waitForTimeout(150);
   assert.equal(await page.locator("#run").textContent(), "run-1");
   assert.equal(await page.locator("#body").inputValue(), "");
   await page.locator("#back").click();
   await page.getByText("第二组").click();
+  await tab(page,"board");
   await recipient.waitFor();
   assert.equal(await recipient.inputValue(), "");
   assert.equal(await recipient.locator("option[value=term_api]").count(), 0);
@@ -434,6 +735,7 @@ try {
   await capture(page, "second-run");
   await page.locator("#back").click();
   await page.getByText("梳理跨端会话同步", { exact: true }).first().click();
+  await tab(page,"board");
   await recipient.waitFor();
   assert.equal(await recipient.inputValue(), "");
   assert.equal(await page.locator("article").getByText("第二组独立邮件").count(), 0);
@@ -441,12 +743,18 @@ try {
     await page.evaluate((mode) => {
       const root = document.documentElement;
       root.className = mode;
+      root.style.setProperty('--orca-font-sans', mode === 'light' ? 'Arial, sans-serif' : 'system-ui, sans-serif');
+      root.style.setProperty('--orca-font-mono', 'Menlo, monospace');
       root.style.setProperty('--orca-background', mode === 'light' ? '#fafafa' : '#181818');
       root.style.setProperty('--orca-primary', mode === 'light' ? '#123456' : '#abcdef');
       return window.theme();
     }, mode);
   }
   async function checkTheme(target, mode) {
+    for (const selector of ['body', '#query', '#order', '#recipient', '#body'])
+      assert.equal(await target.locator(selector).evaluate(e => getComputedStyle(e).fontFamily),
+        mode === 'light' ? 'Arial, sans-serif' : 'system-ui, sans-serif');
+    assert.equal(await target.locator('#sample').evaluate(e => getComputedStyle(e).fontFamily), 'Menlo, monospace');
     assert.equal(await target.locator('html').evaluate(e => getComputedStyle(e).colorScheme), mode);
     assert.equal(await target.locator('body').evaluate(e => getComputedStyle(e).backgroundColor),
       mode === 'light' ? 'rgb(250, 250, 250)' : 'rgb(24, 24, 24)');
@@ -462,6 +770,7 @@ try {
   const split = await browser.newPage({ viewport: { width: 980, height: 740 } });
   split.on("pageerror", (e) => errors.push(e.message));
   await split.goto(args[args.indexOf("--url") + 1]);
+  await inspectViews(split,"zh-wide-light");
   await split.locator("#graph g").first().waitFor();
   assert.equal(await split.locator("#graph g").count(), 4);
   await checkTheme(split, "light");
@@ -472,6 +781,8 @@ try {
   await split.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "dark");
   await checkTheme(split, "dark");
   await capture(split, "split-dark");
+  await inspectViews(split,"zh-wide-dark");
+  await tab(split,"board");
   await split.locator("#recipient").selectOption(apiAddress);
   await split.locator("#body").fill("split draft");
   await switchLocale("en-GB");
@@ -480,6 +791,12 @@ try {
   assert.equal(await split.locator("#recipient").inputValue(), apiAddress);
   assert.equal(await split.locator("#body").inputValue(), "split draft");
   await capture(split, "split-en-dark");
+  await inspectViews(split,"en-wide-dark");
+  await setTheme("light");
+  await split.locator("#refresh").click();
+  await split.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "light");
+  await inspectViews(split,"en-wide-light");
+  await tab(split,"board");
   await split.route("**/board", route => route.abort(), { times: 1 });
   await split.locator("#refresh").click();
   await split.getByText(/Connection lost/).waitFor();
@@ -498,7 +815,7 @@ try {
   await split.locator("#body").fill("@api 仅发主控");
   await split.locator("#send").click();
   await split.getByText("@api 仅发主控").waitFor();
-  assert.equal(await split.locator("article").first().locator("b").innerText(), "面板 → @coordinator");
+  assert.equal(await split.locator("article").last().locator("b").innerText(), "面板 → @coordinator");
   const deliveries = calls().filter(a => a[0] === "orchestration" && a[1] === "send");
   assert.deepEqual(deliveries.map(a => [a[a.indexOf("--run") + 1], a[a.indexOf("--to") + 1]]),
     [["run-1", "term_api"], ["run-2", "term_other"], ["run-1", "run:run-1"]]);
@@ -508,29 +825,83 @@ try {
   await split.close();
   await recipient.selectOption(apiAddress);
   await body.fill("等待确认收件人");
+  const feed = page.locator("#posts");
+  const atBottom = () => feed.evaluate(e => e.scrollHeight - e.scrollTop - e.clientHeight < 3);
+  edit(data => {
+    const rows = data.mail["run-1"];
+    for (let seq = 7; seq <= 48; seq++)
+      rows.push(mail("run-1", seq, "term_api", "term_review", "检查记录 " + seq));
+    rows.push({...mail("run-1",49,"term_api","run:run-1","已核对"), subject:"[done] api"});
+    rows.push({...mail("run-1",50,"term_review","run:run-1","等待确认"), subject:"[blocked] review"});
+  });
+  await refresh.click();
+  await feed.locator('[data-seq="50"]').waitFor();
+  assert.ok(await atBottom());
+  await feed.evaluate(e => e.scrollTop = 720);
+  const anchor = feed.locator('[data-seq="20"]');
+  const before = (await anchor.boundingBox()).y;
+  await tab(page,"overview");
+  assert.match(await page.locator("#summary").innerText(), /1\/2.*受阻 1/);
+  assert.equal(await page.locator("#segments .done").count(), 1);
+  await tab(page,"board");
+  assert.equal(await recipient.inputValue(), apiAddress);
+  assert.equal(await body.inputValue(), "等待确认收件人");
+  assert.equal((await anchor.boundingBox()).y, before);
+  edit(data => data.mail["run-1"].push(mail("run-1",51,"term_api","term_review","补充数据")));
+  await refresh.click();
+  await feed.locator('[data-seq="51"]').waitFor();
+  assert.ok(Math.abs((await anchor.boundingBox()).y - before) <= 1);
+  assert.equal(await atBottom(), false);
   edit(data => {
     data.failAbove = 200;
-    for (let seq = 7; seq <= 206; seq++)
+    for (let seq = 52; seq <= 251; seq++)
       data.mail["run-1"].push(mail("run-1", seq, "term_api", "run:run-1", "历史邮件 " + seq));
   });
   await page.locator("#refresh").click();
-  await page.locator("#graph .warn").waitFor();
+  await page.locator("#detailError").getByText(/历史/).waitFor();
   assert.equal(await recipient.inputValue(), "");
   assert.deepEqual(await recipient.locator("option").evaluateAll(options => options.map(o => o.value)),
     ["", "run:run-1"]);
   assert.equal(await send.isDisabled(), true);
   assert.equal(await body.inputValue(), "等待确认收件人");
   assert.equal(await page.locator("#posts article").count(), 40);
-  assert.equal(await page.locator("#posts article").first().locator("p").last().innerText(), "历史邮件 206");
-  await page.locator("#graph summary").click();
-  await page.getByText("term_api → @coordinator × 200").waitFor();
-  await capture(page, "incomplete-history");
-  await switchLocale("en");
-  await page.getByText(/Mail history is incomplete/).waitFor();
-  await capture(page, "incomplete-history-en");
+  assert.equal(await page.locator("#posts article").last().locator("p").last().innerText(), "历史邮件 251");
+  for (const lang of ["zh", "en"]) {
+    const zh = lang === "zh";
+    if (!zh) {
+      await switchLocale("en");
+      await page.getByText(/Mail history is incomplete/).waitFor();
+    }
+    const counts = zh ? "成员数未知 · 已读取 200 封邮件" : "Members unknown · 200 messages loaded";
+    for (const view of views) {
+      await tab(page, view);
+      assert.ok((await page.locator("#meta").innerText()).startsWith(counts));
+      if (view === "overview") {
+        assert.equal(await page.locator("#segments i").count(), 0);
+        assert.match(await page.locator("#summary").innerText(), zh ? /历史不完整/ : /Progress unavailable/);
+      } else if (view === "members") {
+        const total = page.locator("#roster .total");
+        assert.equal(await total.textContent(), "—");
+        assert.equal(await total.getAttribute("aria-label"), zh ? "发件数未知" : "Sent count unknown");
+      } else if (view === "network") {
+        if (!await page.locator("#routes details").evaluate(e => e.open))
+          await page.locator("#routes summary").click();
+        await page.getByText("term_api → @coordinator × 200").waitFor();
+        await capture(page, zh ? "incomplete-history" : "incomplete-history-en");
+      }
+    }
+    await page.locator("#back").click();
+    const run = page.locator('[data-run="run-1"]');
+    await run.waitFor();
+    assert.equal(await run.locator("small").first().textContent(), counts);
+    if (zh) {
+      await run.click();
+      await page.locator("#detailError").getByText(/历史/).waitFor();
+    }
+  }
   assert.deepEqual(errors, []);
   console.log(
-    "PASS locale/fallback/split-locale/empty/help/skill-install-copy/list/detail/focus/native-mail/explicit-recipient/escape/failed-switch/stale-response/draft/split",
+    "PASS dates/archive/restart/restore/storage-errors/filtering/IME/order/focus-return/typography/four-views/replay/progress/scroll-anchor/locale/fallback/split-locale/empty/help/skill-install-copy/list/detail/focus/native-mail/explicit-recipient/escape/failed-switch/stale-response/draft/split",
   );
 } finally {
   await browser.close();

@@ -6,7 +6,9 @@ Agent Swarm 的技能调用名为 `agent-swarm`。为兼容已有蜂巢，Run �
 
 ## 终端身份与 Run
 
-当前会话执行 `run-create` 创建 Run，目标以 `[orca-swarm] ` 开头。Run 提供主控邮箱和命名空间。独立成员由主控用 `agent launch --surface terminal` 启动，使用原工作区。多次创建保留之前的 Run，默认操作可能指向最新 Run。恢复旧任务时显式传入原 ID，避免 `run-use` 改变其他绑定。参见 [Run 命令实现](https://github.com/stablyai/orca/blob/v1.4.327/src/cli/orchestration/runs/run-handlers.ts)及 `orca skills get orchestration --reference coordinator-loop`。
+先核对当前会话的原 Run、主控句柄、目标工作区和登记历史。跨工作区时，源终端或 Bot 主聊天根据已验证的映射联系目标主控。向 Run 内发信和查询历史时显式传入原 Run ID，避免默认操作指向最新 Run，也避免 `run-use` 改变其他绑定。候选多义或恢复失败时先核实并询问，不能据此新建或迁移 Run。
+
+首次明确启动且核实没有已有蜂巢、明确要求另建，或独立目标确需隔离时，才由已核实的目标主控执行 `run-create`。目标前缀保留 `[orca-swarm] `。Run 提供主控邮箱和命名空间。完成回报保留成员身份。换阶段或分工时优先复用原班成员，核对名单后仅为缺口用 `agent launch --worktree "TARGET" --surface terminal` 启动独立终端。参见 [Run 命令实现](https://github.com/stablyai/orca/blob/v1.4.327/src/cli/orchestration/runs/run-handlers.ts)及 `orca skills get orchestration --reference coordinator-loop`。
 
 主控通过终端句柄和工作区匹配 Agent 类型，并与可启动 ID 交叉检查。启动回执取 `result.launch ?? result`，核对工作区、终端句柄和提示投递状态。回执不明时先核对现存终端，防止重复启动。参见[启动回执](https://github.com/stablyai/orca/blob/v1.4.327/src/cli/agents/agent-launch-request.ts)和 [Orca CLI 指南](https://github.com/stablyai/orca/blob/v1.4.327/src/cli/skills/guides/orca-cli.md)。
 
@@ -15,7 +17,7 @@ Agent Swarm 的技能调用名为 `agent-swarm`。为兼容已有蜂巢，Run �
 ## 登记、收信与回报
 
 - 主控向成员实际终端发出 `orca-swarm:member` 登记邮件。成员别名由技能和[面板数据层](../board.mjs)解析，主控邮箱为 `run:R`。首次有效登记绑定别名与地址。不同 Run 可以使用相同别名，切换时必须重新核对地址。
-- 唤醒是处理邮件的提示。终端只执行 Orca 给自己的 check。同一批通知可能涉及多个 Run。消息已入队或被 check 消费，仍可能在等待用户批准。验证任务结果需查看成员报告和运行证据。参见[等待投递的条件](https://github.com/stablyai/orca/blob/v1.4.327/src/main/runtime/orchestration/mailbox/delivery-hold/mailbox-delivery-hold.ts)及 `orca orchestration check --help`。
+- 唤醒是处理邮件的提示。独立终端按 Orca 给自己的唤醒指令执行 `check`，仅在缺少时补上 `--environment local`。自行追加 `--run` 可能触发 `consumer_fenced`，此时停止消费，用只读 inbox 核对登记和终端归属。成员可能已通过 inbox 看过邮件，即使 `read=0`。同一批通知可能涉及多个 Run。消息已入队或被 check 消费，仍可能在等待用户批准。验证任务结果需查看成员报告和运行证据。参见[等待投递的条件](https://github.com/stablyai/orca/blob/v1.4.327/src/main/runtime/orchestration/mailbox/delivery-hold/mailbox-delivery-hold.ts)及 `orca orchestration check --help`。
 - 面板按当前安装键署名。其他键发出的邮件保留原始地址。地址仅用于区分来源，不能证明用户授权。每次发送必须选择一个有效收件人。正文提及和原生广播不会自动相互转换。
 
 ## 可见历史与数据边界

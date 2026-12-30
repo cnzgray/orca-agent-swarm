@@ -30,7 +30,7 @@
       max-width: 1320px;
       background: var(--bg);
       color: var(--fg);
-      font: 13px/1.55 var(--orca-font-sans, system-ui);
+      font: 13px/1.55 var(--orca-font-sans, system-ui, sans-serif);
       overflow-wrap: anywhere;
     }
     header,
@@ -43,8 +43,9 @@
     header {
       margin-bottom: 14px;
     }
-    strong {
-      font-size: 15px;
+    #heading {
+      font-size: 13px;
+      font-weight: 600;
     }
     .grow {
       flex: 1;
@@ -65,8 +66,7 @@
       overflow-wrap: anywhere;
       max-width: 100%;
     }
-    button:not(.primary):hover,
-    button.sel {
+    button:not(.primary):hover {
       background: var(--orca-accent, ButtonFace);
       color: var(--orca-accent-foreground, ButtonText);
     }
@@ -94,7 +94,8 @@
       font-size: 12px;
     }
     h2 {
-      font-size: 17px;
+      font-size: 15px;
+      font-weight: 600;
       line-height: 1.35;
       margin: 6px 0;
     }
@@ -102,21 +103,102 @@
       font-size: 13px;
       margin: 18px 0 8px;
     }
+    body:has(#home:not([hidden])) {
+      height: 100dvh;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+    }
+    body:has(#home:not([hidden])) header { margin: 0 0 6px 6px; gap: 2px }
+    #home, #directory { display: flex; flex-direction: column; min-height: 0; flex: 1 }
+    #resultCount { font-size: 11px; font-weight: 400; margin-left: 8px }
+    #filters { display: flex; gap: 6px; margin: 0 4px 6px; font-size: 12px }
+    #filters label, #order {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: color-mix(in srgb, var(--fg) 4%, var(--bg));
+      border: 1px solid color-mix(in srgb, var(--fg) 10%, var(--bg));
+      color: var(--fg);
+      border-radius: var(--radius);
+      padding: 4px 7px;
+      min-height: 30px;
+    }
+    #filters label:focus-within { border-color: var(--orca-ring, Highlight) }
+    #filters svg { color: var(--quiet); flex: none }
+    #query { padding: 0; border: 0; background: none; color: inherit; font: inherit; outline: none }
+    #query::placeholder { color: var(--quiet) }
+    #order { max-width: 44%; cursor: pointer }
+    #order option { background: var(--bg) }
+    #groups { display: flex; gap: 3px; margin: 0 4px 5px; align-items: center }
+    #groups button, .archive {
+      color: var(--quiet);
+      background: transparent;
+      border: 0;
+      font-size: 12px;
+      padding: 4px 8px;
+    }
+    #groups [aria-pressed=true] {
+      background: color-mix(in srgb, var(--fg) 9%, var(--bg));
+      color: var(--fg);
+      font-weight: 500;
+    }
+    #archiveHint { margin: 0 6px 6px; font-size: 11px }
+    .runRow { display: flex; align-items: flex-start; gap: 2px; border-radius: var(--radius) }
+    .runRow + .runRow { position: relative }
+    .runRow + .runRow::before {
+      content: "";
+      position: absolute;
+      inset: 0 6px auto;
+      border-top: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
+      pointer-events: none;
+    }
+    .runRow:hover, .runRow:focus-within { background: color-mix(in srgb, var(--fg) 5%, var(--bg)) }
+    .runRow button.run:hover { background: transparent; color: var(--fg) }
+    .runRow .archive { margin-top: 4px }
+    .runRow .run { min-width: 0; flex: 1 }
+    .archive { display: grid; place-items: center; padding: 7px; outline-offset: -2px }
+    .archive[aria-disabled=true] { opacity: .5; cursor: wait }
+    #results { overflow: auto; min-height: 0; overflow-anchor: none }
+    #noMatches { text-align: center; padding: 28px 0 }
+    #clearQuery { color: var(--fg); background: none; border: none; text-decoration: underline }
     .run {
-      display: block;
-      width: 100%;
-      text-align: left;
-      margin: 9px 0;
-      padding: 13px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+      text-align: start;
+      border: 0;
+      background: transparent;
+      color: var(--fg);
+      padding: 9px 6px;
+      outline-offset: -2px;
     }
+    .runTitle { display: flex; align-items: baseline; gap: 8px }
     .run b {
-      display: block;
-      margin-bottom: 5px;
-      font-size: 14px;
+      font-weight: 500;
+      line-height: 20px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-    .run small {
-      display: block;
+    .run .suffix {
+      color: var(--quiet);
+      font: 11px var(--orca-font-mono, monospace);
+      flex: none;
+      max-width: 45%;
     }
+    .run small, .run time { font-size: 11px }
+    .dates { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 1px }
+    .dates time {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .dates .dateLabel { min-width: 2em }
+    :lang(en) .dates .dateLabel { min-width: 4.3em }
+    .dates svg { flex: none }
     code {
       font: 12px/1.6 var(--orca-font-mono, monospace);
       user-select: all;
@@ -152,101 +234,177 @@
     #postStatus:not(:empty) {
       margin-top: 8px;
     }
-    #run {
+    body:has(#detail:not([hidden])) {
+      --pad: clamp(14px, 3vw, 24px);
+      --soft: color-mix(in srgb, var(--fg) 7%, var(--bg));
+      --mid: color-mix(in srgb, var(--fg) 16%, var(--bg));
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding: 0;
+    }
+    body:has(#detail:not([hidden])) header {
+      padding: 10px var(--pad) 0;
+      margin: 0;
+    }
+    .split header { position: absolute; top: 8px; align-self: flex-end; z-index: 1 }
+    .split header .grow { display: none }
+    .split #bar { padding-right: 72px }
+    #detail, #board, #network {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    #bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px var(--pad);
+      border-bottom: 1px solid var(--soft);
+    }
+    #title {
+      font-size: 14px;
+      font-weight: 600;
+      margin: 0 0 3px;
+      max-height: 3em;
+      overflow: auto;
+    }
+    #tabs {
+      display: flex;
+      padding: 2px;
+      border-radius: 9px;
+      background: var(--soft);
+    }
+    #tabs button {
+      border: 0;
+      font-weight: 600;
+      font-size: 12px;
+      padding: 5px 12px;
+      color: var(--quiet);
+      background: transparent;
+      white-space: nowrap;
+    }
+    #tabs button:hover { color: var(--fg) }
+    #tabs button[aria-selected=true] {
+      background: light-dark(var(--card), var(--mid));
+      color: var(--fg);
+      box-shadow: 0 1px 3px #0001;
+    }
+    #detail section, #posts {
+      min-height: 0;
+      overflow: auto;
+      padding: 16px var(--pad);
+      flex: 1;
+    }
+    #detailError:not(:empty) {
+      max-height: 18vh;
+      overflow: auto;
+      padding: 6px var(--pad);
+    }
+    .error { max-height: 20vh; overflow: auto }
+    #run { color: var(--quiet); display: block; margin-top: 16px }
+    #segments { display: flex; gap: 4px; margin: 22px 0 6px }
+    #segments i { flex: 1; height: 5px; background: var(--mid); border-radius: 4px }
+    #segments .done { background: var(--fg) }
+    #segments .blocked { background: var(--warn) }
+    #summary { text-align: end; margin-bottom: 14px }
+    .assignment {
+      display: grid;
+      grid-template-columns: 16px minmax(0, 98px) 1fr;
+      align-items: baseline;
+      gap: 8px;
+      padding: 7px 0;
+    }
+    .assignment .brief { opacity: .82; white-space: pre-wrap }
+    .assignment.done .brief { color: var(--quiet) }
+    .mark {
+      display: inline-grid;
+      place-items: center;
+      border-radius: 50%;
+      width: 13px;
+      height: 13px;
+      font-size: 10px; font-weight: bold; line-height: 1;
+      border: 1.4px solid currentColor;
       color: var(--quiet);
     }
-    h3 small {
-      font-weight: 400;
-      margin-inline-start: 4px;
+    .done .mark { color: var(--fg) }
+    .blocked .mark { color: var(--warn) }
+    .face {
+      display: inline-grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--mid);
+      color: var(--fg);
+      position: relative;
+      font-weight: 700;
+      flex: none;
     }
-    article time {
-      display: block;
-      margin-top: 3px;
-    }
-    #detail section {
-      min-width: 0;
-    }
-    textarea {
-      border-color: var(--orca-input, var(--line));
-      width: 100%;
-      resize: vertical;
-      min-height: 64px;
-      margin: 8px 0;
-      display: block;
-    }
-    article {
-      border-top: 1px solid var(--line);
-      padding: 12px 0;
-    }
-    article p {
-      white-space: pre-wrap;
-      margin: 5px 0;
-    }
-    article b,
-    .brand {
-      color: var(--brand);
-    }
-    .feed {
-      max-height: 43vh;
+    .face.lead { background: var(--fg); color: var(--bg) }
+    .face .mark { position: absolute; right: -3px; bottom: -2px; background: var(--bg) }
+    article { display: flex; gap: 11px; padding: 10px 0 14px }
+    article .face { width: 26px; height: 26px }
+    article p { margin: 2px 0; white-space: pre-wrap }
+    article .row { gap: 4px 8px }
+    article .seq { margin-left: auto }
+    article time { font-variant-numeric: tabular-nums }
+    #detail #board, #detail #network { padding: 0 }
+    #posts { overflow-anchor: none; padding-block: 4px }
+    #count { margin: 8px 0; text-align: center }
+    #form {
+      border-top: 1px solid var(--soft);
+      padding: 10px var(--pad) 14px;
+      max-height: 46%;
       overflow: auto;
-      margin-top: 10px;
     }
-    #graph svg {
-      display: block;
-      width: 100%;
-      background: radial-gradient(var(--line) 0.7px, transparent 0.9px) 0 0/17px 17px;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-    }
-    #graph g {
-      cursor: pointer;
-    }
-    #graph text {
-      fill: var(--fg);
-      font: 16px var(--orca-font-sans, system-ui);
-      paint-order: stroke;
-      stroke: var(--bg);
-      stroke-width: 4px;
-    }
-    #graph g:hover circle,
-    #graph g:focus-visible circle {
-      stroke-width: 4;
-    }
-    #graph g[aria-pressed="true"] circle {
-      fill: var(--brand);
-    }
-    #graph g[aria-pressed="true"] .initial {
-      fill: var(--orca-primary-foreground, Canvas);
-      stroke: none;
-    }
-    #roster {
-      margin-top: 10px;
-    }
-    #graph details {
+    #recipient { padding: 4px 7px; font-size: 12px; max-width: 320px }
+    #form label { font-size: 12px; color: var(--quiet) }
+    .composer {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      border-radius: 20px;
+      border: 1px solid var(--mid);
+      padding: 4px 5px 4px 12px;
       margin-top: 8px;
+      background: color-mix(in srgb, var(--fg) 3%, var(--bg));
     }
-    #graph summary {
-      cursor: pointer;
+    .composer:focus-within { border-color: var(--brand) }
+    #body {
+      border: 0; color: var(--fg); outline: none; resize: none; background: transparent;
+      min-width: 0; flex: 1; padding: 0; min-height: 21px; max-height: 100px;
     }
-    #roster button {
-      font-size: 12px;
-      padding: 4px 8px;
+    #send { border-radius: 50%; width: 28px; height: 28px; padding: 0; font-size: 17px }
+    #form small { margin-top: 4px; display: block }
+    .member {
+      border: none; display: flex; width: 100%; align-items: center; text-align: start;
+      gap: 12px; background: transparent; padding: 9px 4px; color: var(--fg);
     }
-    #roster .sel {
-      border-color: var(--brand);
-      color: var(--brand);
-      background: color-mix(in srgb, var(--brand) 10%, var(--bg));
+    .member small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+    .member .agent { max-width: 22%; text-align: end }
+    .total { display: flex; align-items: center; gap: 4px; min-width: 36px; justify-content: end }
+    .member .status { margin-left: 8px; font-size: 11px; color: var(--quiet) }
+    .profile { margin: 0 4px 12px 46px; font-size: 12px }
+    .profile p { margin: 4px 0; white-space: pre-wrap }
+    .profile button, #replay { padding: 4px 9px; font-size: 12px }
+    #tools { padding: 12px var(--pad) 0 }
+    #event { text-align: center }
+    #graph { flex: 1; min-height: 270px; overflow: auto; display: grid; align-items: center }
+    #graph svg { width: 100%; display: block; margin: auto }
+    #graph g { cursor: pointer }
+    #graph .route { transition: opacity .18s }
+    @media (prefers-reduced-motion: reduce) {
+      #graph .route { transition: none }
     }
-    #who .row {
-      margin-top: 9px;
-    }
-    #who {
-      padding: 10px 0;
-      border-bottom: 1px solid var(--line);
-    }
-    #who p {
-      margin: 4px 0;
-    }
+    #graph text { font: 600 12px var(--orca-font-sans, system-ui, sans-serif); fill: var(--fg) }
+    #graph .initial { font-size: 14px; font-weight: bold }
+    #graph .lead .initial { fill: var(--bg) }
+    #graph .label { paint-order: stroke; stroke: var(--bg); stroke-width: 3px }
+    #graph g:hover .node, #graph g:focus-visible .node { stroke: var(--brand); stroke-width: 2px }
+    #who:not(:empty), #routes:not(:empty) { margin: 6px var(--pad) 12px }
+    #routes summary { cursor: pointer }
     .empty {
       display: flex;
       flex-direction: column;
@@ -272,9 +430,13 @@
       display: grid;
       place-items: center;
       padding: 0;
-      width: 34px;
-      height: 34px;
+      width: 30px;
+      height: 30px;
+      border: 0;
+      background: transparent;
+      color: var(--quiet);
     }
+    #refresh svg, #help svg { width: 16px; height: 16px }
     @keyframes refresh-spin {
       to { transform: rotate(1turn); }
     }
@@ -334,31 +496,24 @@
       font-weight: 650;
       padding: 12px 0;
     }
-    @media (max-width: 400px) {
-      #graph text {
-        font-size: 19px;
-      }
+    @media (max-width: 366px) {
+      body:has(#detail:not([hidden])) header .grow { display: none }
+      #split { margin-left: auto }
     }
-    @media (min-width: 780px) {
-      .split #detail section + section h3 {
-        margin-top: 6px;
-      }
-      .split #detail {
-        display: grid;
-        grid-template-columns: minmax(0, 1.6fr) minmax(285px, 1fr);
-        gap: 24px;
-      }
-      .split .feed {
-        max-height: 65vh;
-      }
-      .split {
-        padding: 26px;
-      }
+    @media (max-width: 720px) {
+      #bar { flex-direction: column; align-items: stretch; gap: 10px; padding-block: 10px }
+      #tabs button { flex: 1; padding: 5px 2px }
+      .split #bar { padding-right: var(--pad) }
+      .split #bar .grow { margin-right: 42px }
+      .split header { top: 2px }
+      .assignment { grid-template-columns: 14px minmax(0, 25%) 1fr }
+      .member { gap: 8px }
+      .member .status { display: block; margin-left: 0 }
     }
   </style>
   <header>
-    <button id="back" hidden data-i18n="back"></button><strong class="grow" id="heading">Swarm</strong
-    ><button id="refresh" data-label="refresh">
+    <button id="back" hidden data-i18n="back"></button><div class="grow"><strong id="heading">Swarm</strong><small id="resultCount" role="status"></small></div
+    ><button id="split" hidden data-i18n="split"></button><button id="refresh" data-label="refresh">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 12a9 9 0 1 1-2.64-6.36L20 7.5M20 2.5v5h-5" />
@@ -375,7 +530,35 @@
   </header>
   <div id="notice" class="error" role="status"></div>
   <div id="actionError" class="error" role="status"></div>
-  <main id="home"></main>
+  <main id="home">
+    <div id="directory" hidden>
+      <div id="filters">
+        <label class="grow">
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.75"/><path d="m12.5 12.5 5 5" stroke-linecap="round"/>
+          </svg>
+          <input id="query" class="grow" type="search" data-label="search" autocomplete="off" spellcheck="false">
+        </label>
+        <select id="order" data-label="sort">
+          <option value="recent" data-i18n="byActivity"></option>
+          <option value="created" data-i18n="newest"></option>
+          <option value="name" data-i18n="byName"></option>
+          <option value="size" data-i18n="largest"></option>
+        </select>
+      </div>
+      <div id="groups" role="group" data-label="listGroup">
+        <button id="current" data-i18n="current"></button>
+        <button id="archived"><span data-i18n="archived"></span> <span id="archiveCount"></span></button>
+      </div>
+      <small id="archiveHint" data-i18n="archiveHint" hidden></small>
+      <div id="results"></div>
+      <div id="noMatches" hidden>
+        <div class="dim" id="emptyGroup"></div>
+        <button id="clearQuery" data-i18n="clearQuery"></button>
+      </div>
+    </div>
+    <div id="welcome"></div>
+  </main>
   <template id="empty">
     <section class="empty">
       <svg width="56" height="55" viewBox="0 0 56 55" aria-hidden="true">
@@ -435,39 +618,45 @@
     </details>
   </section>
   <div id="detail" hidden>
-    <section>
-      <div class="row">
-        <h2 class="grow" id="title"></h2>
-        <button id="split" data-i18n="split"></button>
-      </div>
+    <div id="bar">
+      <div class="grow"><h2 id="title"></h2><div class="dim" id="meta"></div></div>
+      <div id="tabs" role="tablist"></div>
+    </div>
+    <div id="detailError" class="warn" role="status"></div>
+    <section id="overview" role="tabpanel" tabindex="0">
+      <h2 data-i18n="assignments"></h2>
+      <div class="dim" data-i18n="progressNote"></div>
+      <div id="segments" aria-hidden="true"></div>
+      <div id="summary" class="dim"></div>
+      <div id="tasks"></div>
       <code id="run"></code>
-      <h3><span data-i18n="routes"></span> <small data-i18n="range"></small></h3>
-      <div id="graph"></div>
-      <div class="row" id="roster"></div>
-      <div id="who"></div>
     </section>
-    <section>
-      <h3><span data-i18n="mail"></span> <small id="count"></small></h3>
+    <section id="board" role="tabpanel" hidden>
+      <div class="feed" id="posts" tabindex="0"></div>
       <form id="form">
         <label class="row"><span data-i18n="recipient"></span>
-          <select id="recipient" required>
-            <option value="" data-i18n="choose"></option>
-          </select>
+          <select id="recipient" required></select>
         </label>
-        <textarea
-          id="body"
-          data-label="bodyLabel"
-          maxlength="4000"
-          required
-          data-placeholder="placeholder"
-        ></textarea>
-        <div class="row">
-          <small class="grow" data-i18n="only"></small>
-          <button class="primary" id="send" disabled data-i18n="send"></button>
+        <div class="composer">
+          <textarea id="body" rows="1" data-label="bodyLabel" maxlength="4000" required data-placeholder="placeholder"></textarea>
+          <button class="primary" id="send" disabled data-label="send">↑</button>
         </div>
+        <small data-i18n="only"></small>
         <div id="postStatus" class="dim" role="status"></div>
       </form>
-      <div class="feed" id="posts"></div>
+    </section>
+    <section id="members" role="tabpanel" hidden tabindex="0">
+      <div id="roster"></div>
+    </section>
+    <section id="network" role="tabpanel" hidden tabindex="0">
+      <div id="tools" class="row">
+        <small class="grow" data-i18n="range"></small>
+        <button id="replay"></button>
+      </div>
+      <div id="event" class="dim" role="status"></div>
+      <div id="graph"></div>
+      <div id="routes" class="dim"></div>
+      <div id="who"></div>
     </section>
   </div>
   <script>
@@ -506,18 +695,34 @@
       cli: { zh: "在目标 Orca 终端中运行 <code>orca --version</code>，确认原生 CLI 可用。", en: "Run <code>orca --version</code> in the target Orca terminal to check the native CLI." },
       manualHelp: { zh: "确认没有同名冲突后，将整个 <code>skills/agent-swarm</code> 目录复制到客户端的技能目录，例如 <code>~/.agents/skills/</code>。也可将 <code>skills/agent-swarm/SKILL.md</code> 的绝对路径提供给当前会话，让它直接读取。", en: "Check for a name conflict before copying the entire <code>skills/agent-swarm</code> folder into your client’s skills directory, such as <code>~/.agents/skills/</code>. You can also give your session the absolute path to <code>skills/agent-swarm/SKILL.md</code>." },
       split: { zh: "右侧展开 ↗", en: "Open right ↗" },
-      routes: { zh: "收发关系", en: "Mail graph" },
       range: { zh: "最近 200 封 · 发件人 → 收件人", en: "Last 200 · Sender → recipient" },
-      mail: { zh: "Run 邮件", en: "Run mail" },
       recipient: { zh: "收件人", en: "Recipient" },
       choose: { zh: "请选择成员", en: "Choose a member" },
       only: { zh: "只发给所选成员，正文 @ 不转发", en: "Only the selected member receives this. @ mentions do not forward mail." },
       send: { zh: "发送", en: "Send" },
       guide: { zh: "使用帮助", en: "Help" },
-      mapTitle: { zh: "Swarm / 关系网", en: "Swarm / Graph" },
-      detailTitle: { zh: "Swarm / 详情", en: "Swarm / Details" },
-      swarms: { zh: "{n} 个蜂巢 · 最近动态", en: "{n} swarms · Recent activity" },
-      singleSwarm: { zh: "1 个蜂巢 · 最近动态", en: "1 swarm · Recent activity" },
+      search: { zh: "搜索标题或 Run ID", en: "Search title or Run ID" },
+      searchHint: { zh: "搜索标题或 Run ID", en: "Title or Run ID" },
+      sort: { zh: "排序方式", en: "Sort by" },
+      byActivity: { zh: "最近动态", en: "Recent activity" },
+      created: { zh: "创建", en: "Created" },
+      updated: { zh: "更新", en: "Updated" },
+      unknownTime: { zh: "未知", en: "Unknown" },
+      newest: { zh: "新建优先", en: "Newest first" },
+      byName: { zh: "按名称", en: "Name" },
+      largest: { zh: "成员最多", en: "Most members" },
+      unknownSize: { zh: "成员数未知", en: "Members unknown" },
+      listGroup: { zh: "蜂巢分组", en: "Swarm list" },
+      current: { zh: "当前", en: "Current" },
+      archived: { zh: "已归档", en: "Archived" },
+      archive: { zh: "归档", en: "Archive" },
+      restore: { zh: "恢复", en: "Restore" },
+      archiveHint: { zh: "归档仅整理列表，不影响 Run 运行或复用。", en: "Archiving only changes this list. Runs continue and can be reused." },
+      archiveError: { zh: "未确认列表变更，请刷新核对。", en: "List change unconfirmed. Refresh to check." },
+      allArchived: { zh: "全部蜂巢已归档，可在「已归档」中恢复。", en: "All swarms are archived. Open Archived to restore them." },
+      noneArchived: { zh: "暂无已归档的蜂巢。", en: "No archived swarms." },
+      noMatches: { zh: "没有匹配的蜂巢", en: "No matching swarms" },
+      clearQuery: { zh: "清除搜索", en: "Clear search" },
       members: { zh: "{n} 位成员", en: "{n} members" },
       singleMember: { zh: "1 位成员", en: "1 member" },
       loaded: { zh: "已读取 {n} 封邮件", en: "{n} messages loaded" },
@@ -532,14 +737,29 @@
       read: { zh: "已读", en: "Read" },
       queued: { zh: "已入队", en: "Queued" },
       panel: { zh: "面板", en: "Panel" },
-      panelIcon: { zh: "面", en: "P" },
-      leadIcon: { zh: "主", en: "C" },
       outside: { zh: "名单外地址的收发记录（{n}）", en: "Other addresses ({n})" },
       fromPanel: { zh: "由本面板发送的邮件", en: "Messages sent from this panel" },
       focus: { zh: "定位会话", en: "Go to session" },
       setRecipient: { zh: "设为收件人", en: "Set recipient" },
       mismatch: { zh: "Run 不匹配，请刷新", en: "Run mismatch. Refresh to try again." },
-      recent: { zh: "最近 40 封 · 最新在前", en: "Last 40 · Newest first" },
+      overview: { zh: "概览", en: "Overview" },
+      board: { zh: "看板", en: "Board" },
+      team: { zh: "成员", en: "Members" },
+      network: { zh: "关系图", en: "Graph" },
+      assignments: { zh: "成员分工", en: "Assignments" },
+      progressNote: { zh: "按成员向主控的最新任务回报统计，不含主控。", en: "Based on task reports to the coordinator. The coordinator is excluded." },
+      reported: { zh: "已报完成", en: "Reported done" },
+      finished: { zh: "{n} 已报完成", en: "{n} reported done" },
+      pending: { zh: "待回报", en: "Awaiting report" },
+      noWorkers: { zh: "尚无成员分工", en: "No assignments yet" },
+      partial: { zh: "历史不完整，无法统计进度", en: "Incomplete history. Progress unavailable." },
+      started: { zh: "{n} 开始", en: "Started {n}" },
+      unknownSent: { zh: "发件数未知", en: "Sent count unknown" },
+      sentCount: { zh: "发出 {n} 封", en: "{n} sent" },
+      received: { zh: "收到 {n} 封", en: "{n} received" },
+      replay: { zh: "回放", en: "Replay" },
+      stop: { zh: "停止回放", en: "Stop replay" },
+      recent: { zh: "最近 40 封 · 按时间正序", en: "Last 40 · Oldest first" },
       noMail: { zh: "还没有邮件。选择收件人后即可发送。", en: "No messages yet. Choose a recipient to send one." },
       lost: { zh: "连接中断，请从侧栏重新展开关系网。", en: "Connection lost. Reopen the graph from the sidebar." },
       copied: { zh: "已复制", en: "Copied" },
@@ -569,7 +789,7 @@
     const t = (key, n) => messages[key][locale === "zh-CN" ? "zh" : "en"].replace("{n}", () => n);
     const stateLabel = state => Object.hasOwn(messages, state) ? t(state) : t("unknown");
     function heading() {
-      $("heading").textContent = guide ? t("guide") : split ? t("mapTitle") : id ? t("detailTitle") : "Swarm";
+      $("heading").textContent = guide ? t("guide") : "Swarm";
     }
     function applyLocale(value) {
       const next = /^zh(?:[-_]|$)/i.test(value.trim()) ? "zh-CN" : "en";
@@ -586,6 +806,7 @@
         node.setAttribute("aria-label", label);
         if (node.tagName === "BUTTON") node.title = label;
       }
+      $("query").placeholder = t("searchHint");
       $("body").placeholder = t($("body").dataset.placeholder);
       heading();
       if (guide) renderSource();
@@ -593,6 +814,7 @@
       copyAttempt++;
       for (const status of document.querySelectorAll('[role="status"]')) status.textContent = "";
       if (sending) $("postStatus").textContent = t("sending", sending.name);
+      stopReplay();
       if (data) detail({ ...data, errors: [] });
       return true;
     }
@@ -677,8 +899,9 @@
     function report(e) {
       $("notice").textContent = e.message || String(e);
     }
-    const time = (t) =>
-      new Date(t).toLocaleString(locale, {
+    const validTime = value => Number.isFinite(value) && Number.isFinite(new Date(value).getTime());
+    const time = (value) => !validTime(value) ? t("unknownTime") :
+      new Date(value).toLocaleString(locale, {
         month: "numeric",
         day: "numeric",
         hour: "2-digit",
@@ -717,8 +940,16 @@
       renderSource();
     }
     function navigate(next = "", help = false) {
+      rememberPosition();
       epoch++;
+      stopReplay();
       if (next !== id || !data) {
+        activeTab = "overview";
+        expanded = null;
+        graphSelection = false;
+        scrollMark = null;
+        $("body").style.height = "";
+        for (const key of panels) $(key).scrollTop = 0;
         sending = null;
         $("postStatus").textContent = "";
         $("body").value = "";
@@ -726,7 +957,7 @@
         selected = "coordinator";
         $("detail").inert = true;
         data = null;
-        for (const key of ["title", "run", "graph", "who", "roster", "posts", "count"])
+        for (const key of ["title", "run", "graph", "who", "roster", "posts", "tasks", "meta", "segments", "summary", "detailError", "routes"])
           $(key).replaceChildren();
         $("send").disabled = $("split").disabled = true;
       }
@@ -743,44 +974,370 @@
       $("setup").open = false;
       for (const status of $("guide").querySelectorAll('[role="status"]')) status.textContent = "";
       $("help").hidden = split || guide;
+      $("split").hidden = split || guide || !id;
       $("home").hidden = !!id || guide;
       $("detail").hidden = !id || guide;
-      $("home").replaceChildren();
+      $("resultCount").hidden = $("home").hidden;
+      if ($("home").hidden) {
+        $("results").replaceChildren();
+        $("directory").hidden = true;
+        $("welcome").replaceChildren();
+      }
       if (help) loadSource();
       if (!help) {
         if (id && !data) $("detail").style.visibility = "hidden";
         refresh();
       }
     }
-    function home(runs) {
-      const root = $("home");
-      if (!runs.length) {
-        root.replaceChildren($("empty").content.cloneNode(true));
-        return;
-      }
-      root.replaceChildren(el("small", t(runs.length === 1 ? "singleSwarm" : "swarms", runs.length)));
-      for (const r of runs) {
-        const item = button("", () => navigate(r.id), "run");
-        item.append(
-          el("b", r.title),
-          el("small", [t(r.size === 1 ? "singleMember" : "members", r.size),
-            t(r.count === 1 ? "singleLoaded" : "loaded", r.count), time(r.last || r.created)].join(" · ")),
-          el("small", r.id.slice(-8)),
-        );
-        if (r.errors?.length) item.append(el("small", r.errors.join(" "), "warn"));
-        root.append(item);
+    let directoryRows = [], searchText = "", composing = false, returnRow;
+    const query = $("query"), order = $("order"), results = $("results");
+    let archivedView = false, savingId = "", listVersion = 0;
+    for (const group of [$("current"), $("archived")]) {
+      group.onclick = () => {
+        archivedView = group === $("archived");
+        results.scrollTop = 0;
+        home(directoryRows);
+      };
+    }
+    function updateArchiveButtons() {
+      for (const control of results.querySelectorAll(".archive")) {
+        control.setAttribute("aria-disabled", String(!!savingId));
+        control.setAttribute("aria-busy", String(control.dataset.archive === savingId));
       }
     }
+    async function setArchived(runId, archived) {
+      if (savingId || split || id || guide) return;
+      savingId = runId;
+      updateArchiveButtons();
+      try {
+        const reply = await rpc("archive", { id: runId, archived });
+        if (reply?.id !== runId || reply.archived !== archived) throw Error(t("archiveError"));
+        // Ignore older list snapshots that may arrive after the write acknowledgement.
+        if (!id && !guide) {
+          listVersion++;
+          previous = "";
+          home(directoryRows.map(r => r.id === runId ? { ...r, archived } : r));
+        }
+      } finally {
+        savingId = "";
+        updateArchiveButtons();
+      }
+    }
+    function archiveButton(r) {
+      const restore = !!r.archived;
+      const control = button("", () => setArchived(r.id, !restore), "archive");
+      control.dataset.archive = r.id;
+      control.title = t(restore ? "restore" : "archive") + " · " + t("archiveHint");
+      control.setAttribute("aria-label", t(restore ? "restore" : "archive") + " " + r.title + " · " + r.id);
+      control.setAttribute("aria-description", t("archiveHint"));
+      const path = restore ? "M12 17V10m-3 3 3-3 3 3" : "M9 11h6";
+      control.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h18v4H3zM5 7v13h14V7 ' + path + '"/></svg>';
+      return control;
+    }
+    function filterRows() {
+      if (composing) return;
+      searchText = query.value.trim().toLowerCase();
+      results.scrollTop = 0;
+      home(directoryRows);
+    }
+    query.addEventListener("compositionstart", () => { composing = true; });
+    query.addEventListener("compositionend", () => { composing = false; filterRows(); });
+    query.oninput = event => { if (!event.isComposing) filterRows(); };
+    order.onchange = filterRows;
+    $("clearQuery").onclick = () => {
+      query.value = "";
+      filterRows();
+      query.focus();
+    };
+    function newestFirst(a, b) {
+      if (!Number.isFinite(a)) return Number.isFinite(b) ? 1 : 0;
+      return Number.isFinite(b) ? b - a : -1;
+    }
+    function runDate(key, value, fullDate) {
+      const stamp = el("time");
+      const icon = key === "created"
+        ? '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4"/>'
+        : '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
+      stamp.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">' + icon + '</svg>';
+      let short = t("unknownTime"), full = short;
+      if (validTime(value)) {
+        const date = new Date(value);
+        const pad = n => String(n).padStart(2, "0");
+        short = [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-")
+          + " " + pad(date.getHours()) + ":" + pad(date.getMinutes());
+        full = fullDate.format(date);
+        stamp.dateTime = date.toISOString();
+      }
+      stamp.title = t(key) + " " + full;
+      stamp.setAttribute("aria-label", stamp.title);
+      stamp.append(el("span", t(key), "dateLabel"), el("span", short));
+      return stamp;
+    }
+    function runCounts(r) {
+      return [
+        r.historyComplete ? t(r.size === 1 ? "singleMember" : "members", r.size) : t("unknownSize"),
+        t(r.count === 1 ? "singleLoaded" : "loaded", r.count),
+      ].join(" · ");
+    }
+    function home(runs) {
+      directoryRows = runs;
+      const empty = !runs.length && !query.value && document.activeElement !== query &&
+        document.activeElement !== order;
+      $("welcome").replaceChildren();
+      $("directory").hidden = empty;
+      if (empty) {
+        $("welcome").append($("empty").content.cloneNode(true));
+        $("resultCount").textContent = "";
+        results.replaceChildren();
+        if (returnRow) $("help").focus();
+        returnRow = null;
+        return;
+      }
+      // Derive disambiguators from all rows so narrowing the search never changes them.
+      const names = new Map();
+      for (const r of runs) {
+        if (!names.has(r.title)) names.set(r.title, []);
+        names.get(r.title).push(r.id);
+      }
+      const suffixes = new Map();
+      for (const ids of names.values()) {
+        if (ids.length < 2) continue;
+        let width = 4;
+        while (new Set(ids.map(id => id.slice(-width))).size < ids.length) width++;
+        for (const id of ids) suffixes.set(id, id.slice(-width));
+      }
+      const fullDate = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "long", hourCycle: "h23" });
+      const compare = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
+      const size = r => r.historyComplete ? r.size : -1;
+      const scope = runs.filter(r => !!r.archived === archivedView);
+      $("current").setAttribute("aria-pressed", String(!archivedView));
+      $("archived").setAttribute("aria-pressed", String(archivedView));
+      $("archiveCount").textContent = String(archivedView ? scope.length : runs.length - scope.length);
+      $("archiveHint").hidden = !archivedView && !!scope.length;
+      const rows = scope.filter(r => !searchText || r.title.toLowerCase().includes(searchText)
+        || r.id.toLowerCase().includes(searchText)).sort((a, b) => {
+          let diff = 0;
+          if (order.value === "created") diff = newestFirst(a.created, b.created);
+          if (order.value === "name") diff = compare.compare(a.title, b.title);
+          if (order.value === "size") diff = size(b) - size(a);
+          return diff || newestFirst(a.last, b.last) || a.id.localeCompare(b.id);
+        });
+      $("resultCount").textContent = searchText ? rows.length + " / " + scope.length : String(rows.length);
+      $("noMatches").hidden = rows.length > 0;
+      $("emptyGroup").textContent = t(scope.length ? "noMatches" : archivedView ? "noneArchived" : "allArchived");
+      $("clearQuery").hidden = !searchText;
+      const activeArchive = document.activeElement.dataset.archive;
+      const focusId = returnRow?.id || activeArchive || document.activeElement.dataset.run;
+      const focusIndex = activeArchive ? [...results.querySelectorAll(".archive")].indexOf(document.activeElement) : -1;
+      const top = returnRow?.top ?? results.scrollTop;
+      let focusRow;
+      const fragment = document.createDocumentFragment();
+      for (const r of rows) {
+        const item = button("", () => {
+          returnRow = { id: r.id, top: results.scrollTop };
+          navigate(r.id);
+        }, "run");
+        item.dataset.run = r.id;
+        const action = archiveButton(r);
+        if (focusId === r.id) focusRow = activeArchive ? action : item;
+        item.title = r.title + "\n" + r.id;
+        const title = el("span", undefined, "runTitle");
+        title.append(el("b", r.title));
+        if (suffixes.has(r.id)) title.append(el("span", suffixes.get(r.id), "suffix"));
+        const dates = el("span", undefined, "dates");
+        dates.append(runDate("created", r.created, fullDate), runDate("updated", r.last, fullDate));
+        item.append(title, el("small", runCounts(r)), dates);
+        if (r.errors?.length) item.append(el("small", r.errors.join(" "), "warn"));
+        const row = el("div", undefined, "runRow");
+        row.append(item, action);
+        fragment.append(row);
+      }
+      results.replaceChildren(fragment);
+      updateArchiveButtons();
+      if (!focusRow && focusIndex >= 0)
+        focusRow = rows.length ? results.children[Math.min(focusIndex, rows.length - 1)].firstElementChild
+          : scope.length ? query : $(archivedView ? "current" : "archived");
+      results.scrollTop = top;
+      if (focusId) {
+        (focusRow || query).focus({ preventScroll: true });
+        focusRow?.scrollIntoView({ block: "nearest" });
+      }
+      returnRow = null;
+    }
+    const panels = ["overview", "board", "members", "network"];
+    let activeTab = "overview", expanded = null, graphSelection = false, scrollMark = null;
+    const tabs = panels.map((key, index) => {
+      const tab = el("button");
+      tab.id = "tab-" + key;
+      tab.dataset.i18n = key === "members" ? "team" : key;
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-controls", key);
+      $(key).setAttribute("aria-labelledby", tab.id);
+      tab.onclick = () => showTab(key);
+      tab.onkeydown = event => {
+        const step = {ArrowRight:1, ArrowLeft:-1, Home:-index, End:panels.length-1-index}[event.key];
+        if (step === undefined) return;
+        event.preventDefault();
+        const next = (index + step + panels.length) % panels.length;
+        showTab(panels[next]);
+        tabs[next].focus();
+      };
+      $("tabs").append(tab);
+      return tab;
+    });
+    function showTab(key) {
+      if (key !== activeTab) rememberPosition();
+      if (key !== "network") stopReplay();
+      activeTab = key;
+      tabs.forEach((tab, i) => {
+        const active = panels[i] === key;
+        tab.tabIndex = active ? 0 : -1;
+        tab.setAttribute("aria-selected", active);
+        $(panels[i]).hidden = !active;
+      });
+      if (key === "network" && data) draw(data);
+      if (key === "board") {
+        fitBody();
+        restorePosition();
+      }
+    }
+    function rememberPosition() {
+      const feed = $("posts");
+      if (!feed.clientHeight || !feed.firstChild) return;
+      const top = feed.getBoundingClientRect().top;
+      const first = [...feed.querySelectorAll("article")].find(e => e.getBoundingClientRect().bottom > top);
+      scrollMark = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 8 ? null
+        : { seq:first?.dataset.seq, offset:first?.getBoundingClientRect().top - top, top:feed.scrollTop };
+    }
+    function restorePosition() {
+      const feed = $("posts");
+      if (!feed.clientHeight) return;
+      if (!scrollMark) feed.scrollTop = feed.scrollHeight;
+      else {
+        const anchor = [...feed.querySelectorAll("article")].find(e => e.dataset.seq === scrollMark.seq);
+        if (anchor) feed.scrollTop += anchor.getBoundingClientRect().top - feed.getBoundingClientRect().top - scrollMark.offset;
+        else feed.scrollTop = scrollMark.seq ? 0 : scrollMark.top;
+      }
+    }
+    function face(name) {
+      const avatar = el("span", mailName(name).replace(/^@/, "").slice(0,1).toUpperCase(),
+        "face" + (name === "coordinator" ? " lead" : ""));
+      avatar.setAttribute("aria-hidden", "true");
+      return avatar;
+    }
+    function mark(m) {
+      const icon = el("span", m.report === "done" ? "✓" : m.report === "blocked" ? "!" : "·", "mark");
+      const label = m.report === "done" ? t("reported") : t(m.report || "pending");
+      icon.title = label + (m.reportSeq ? " #" + m.reportSeq : "");
+      icon.setAttribute("role", "img");
+      icon.setAttribute("aria-label", icon.title);
+      return icon;
+    }
+    function overview(d) {
+      const progress = d.progress;
+      $("segments").replaceChildren();
+      $("tasks").replaceChildren();
+      $("summary").textContent = !progress ? t("partial") : !progress.total ? t("noWorkers")
+        : t("finished", progress.done + "/" + progress.total) +
+          (progress.blocked ? " · " + t("blocked") + " " + progress.blocked : "");
+      for (const m of d.members.slice(1)) {
+        const row = el("div", undefined, "assignment " + m.report);
+        row.append(mark(m), el("b",m.name), el("span", m.brief || "—","brief"));
+        $("tasks").append(row);
+        if (progress) $("segments").append(el("i", undefined, m.report));
+      }
+    }
+    function profile(m, graph = false) {
+      const box = el("div", undefined, "profile");
+      if (graph) box.append(el("b",mailName(m.name)));
+      if (m.brief && m.brief !== data.title) box.append(el("p",m.brief));
+      const counts = m.sent == null ? [] : [t("sentCount",m.sent), t("received",m.received)];
+      box.append(el("p", m.name === "you" ? t("fromPanel") :
+        [m.address, m.session, ...counts].filter(Boolean).join(" · "), "dim"));
+      const actions = el("div",undefined,"row");
+      if (m.handle && m.address) {
+        const focus = button(t("focus"), () => busy(focus, () => rpc("focus", { target: m.address })));
+        actions.append(focus);
+      }
+      if (canReceive(m)) {
+        const choose = button(t("setRecipient"), () => {
+          if (sending) return;
+          $("recipient").value = m.address;
+          updateSend();
+          showTab("board");
+          $("body").focus();
+        }, "choose");
+        choose.disabled = !!sending;
+        actions.append(choose);
+      }
+      box.append(actions);
+      return box;
+    }
+    function members(d) {
+      const focusName = document.activeElement.dataset?.member;
+      $("roster").replaceChildren();
+      for (const m of d.members) {
+        const open = expanded === m.name;
+        const row = button("", () => {
+          expanded = open ? null : m.name;
+          members(data);
+        }, "member " + (m.report || ""));
+        row.setAttribute("aria-expanded",open);
+        row.dataset.member = m.name;
+        const avatar = face(m.name);
+        if (m.report) avatar.append(mark(m));
+        const bio = el("div", undefined, "grow");
+        bio.append(el("b",m.name), el("span",stateLabel(m.state),"status"),
+          el("small", m.brief || m.address));
+        const total = el("span",undefined,"dim total");
+        total.title = m.sent == null ? t("unknownSent") : t("sentCount",m.sent);
+        total.setAttribute("aria-label", total.title);
+        total.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v9H6l-4 3z" stroke="currentColor" fill="none" stroke-linejoin="round"/></svg>';
+        total.append(String(m.sent ?? "—"));
+        row.append(avatar, bio, el("small",m.agent || "—","agent"),total);
+        $("roster").append(row);
+        if (open) $("roster").append(profile(m));
+        if (focusName === m.name && activeTab === "members") row.focus({preventScroll:true});
+      }
+    }
+    let replayTimer, playing;
+    function stopReplay() {
+      clearInterval(replayTimer);
+      playing = null;
+      $("event").textContent = "";
+      $("replay").textContent = "↻ " + t("replay");
+      if (data && activeTab === "network") draw(data);
+    }
+    $("replay").onclick = () => {
+      if (playing) return stopReplay();
+      const events = data.replay.slice();
+      let index = 0;
+      function step() {
+        if (index === events.length) return stopReplay();
+        playing = events[index++];
+        $("event").textContent = "#" + playing.seq + " · " + time(playing.created) + " · " +
+          mailName(playing.author) + " → " + mailName(playing.target);
+        draw(data);
+      }
+      $("replay").textContent = "■ " + t("stop");
+      step();
+      replayTimer = setInterval(step, 800);
+    };
     function select(name) {
       selected = name;
+      graphSelection = true;
+      const m = data.members.find(m => m.name === selected) || {name:"you"};
+      $("who").replaceChildren(profile(m,true));
       draw(data);
     }
     function draw(d) {
-      const roster = [...d.members, { name: "you", state: t("panel") }];
+      const roster = [...d.members];
+      if (d.edges.some(e => e.author === "you" || e.target === "you"))
+        roster.push({ name: "you", state: t("panel") });
       if (!roster.some(m => m.name === selected)) selected = "coordinator";
-      const n = roster.length,
-        w = 520,
-        h = Math.max(310, n * 53);
+      const n = roster.length - 1;
+      const w = Math.max(300, $("graph").clientWidth, n * 54);
+      const h = Math.max(300, Math.min(Math.max(380, w * .72), $("graph").clientHeight), n * 30);
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("viewBox", "0 0 " + w + " " + h);
       function shape(parent, tag, attrs) {
@@ -801,8 +1358,10 @@
       shape(marker, "path", { d: "M0 0L10 5L0 10Z", fill: "var(--brand)" });
       const pos = new Map(
         roster.map(({ name }, i) => {
-          const a = (i * 2 * Math.PI) / n - Math.PI / 2;
-          return [name, [w / 2 + 163 * Math.cos(a), h / 2 + (h / 2 - 62) * Math.sin(a)]];
+          if (!i) return [name, [w / 2, h / 2]];
+          const a = (i - 1) * 2 * Math.PI / n + (n === 2 ? Math.PI / 4 : 0);
+          return [name, [w / 2 + (w / 2 - Math.min(102,w*.15)) * Math.cos(a),
+            h / 2 + (h / 2 - 62) * Math.sin(a)]];
         }),
       );
       const other = [];
@@ -819,6 +1378,7 @@
           dx = (u - x) / dist,
           dy = (v - y) / dist;
         const line = shape(svg, "path", {
+          class: "route",
           d:
             "M" +
             (x + dx * 25) +
@@ -836,15 +1396,15 @@
           fill: "none",
           "marker-end": "url(#arrow)",
           "stroke-width": Math.min(5, 1.6 + Math.log(weight)),
-          opacity: [author, target].includes(selected) ? 1 : 0.35,
+          opacity: playing ? (author === playing.author && target === playing.target ? 1 : .09)
+            : [author,target].includes(selected) ? .54 : .19,
         });
         shape(line, "title", {}).textContent = route;
       }
       const focused = document.activeElement;
       const graphFocus = $("graph").contains(focused);
-      const chipFocus = $("roster").contains(focused);
+
       const focusName = focused.dataset?.member;
-      $("roster").replaceChildren();
       for (const m of roster) {
         const [x, y] = pos.get(m.name),
           active = selected === m.name;
@@ -857,20 +1417,23 @@
           transform: "translate(" + x + " " + y + ")",
         });
         shape(g, "title", {}).textContent = mailName(m.name);
-        shape(g, "circle", {
-          r: 21,
-          stroke: active ? "var(--brand)" : "var(--quiet)",
-          "stroke-width": 2,
-          fill: "var(--card)",
-        });
-        shape(g, "text", { "text-anchor": "middle", class: "initial", y: 6 }).textContent =
-          m.name === "you"
-            ? t("panelIcon")
-            : m.name === "coordinator"
-              ? t("leadIcon")
-              : m.name.slice(0, 2).toUpperCase();
-        shape(g, "text", { "text-anchor": "middle", y: y < 90 ? -32 : 41 }).textContent =
-          m.name.length > 12 ? "@" + m.name.slice(0, 6) + "…" + m.name.slice(-4) : mailName(m.name);
+        const lead = m.name === "coordinator";
+        if (lead) g.classList.add("lead");
+        const lit = playing ? [playing.author,playing.target].includes(m.name) : active && graphSelection;
+        shape(g,"circle",{class:"node",r:lead?22:18,stroke:lit?"var(--brand)":"none",
+          "stroke-width":2.5,fill:lead?"var(--fg)":"var(--mid)"});
+        shape(g,"text",{"text-anchor":"middle",class:"initial",y:5}).textContent =
+          mailName(m.name).replace(/^@/,"").slice(0,1).toUpperCase();
+        const side = w > 540 && Math.abs(y-h/2) < 15;
+        const label = shape(g,"text",{class:"label","text-anchor":side ? (x>w/2?"start":"end"):"middle",
+          x:side?(x>w/2?26:-28):0,y:side?4:y<h/2?-27:37});
+        label.textContent = m.name.length > 12 ? m.name.slice(0,5)+"…"+m.name.slice(-4)
+          : m.name === "you" ? t("panel") : m.name;
+        if (m.report) {
+          shape(g,"circle",{cx:14,cy:13,r:6,fill:"var(--fg)",stroke:"var(--bg)","stroke-width":2});
+          shape(g,"path",{d:m.report==="done"?"M11 13l2 2 4-4":m.report==="blocked"?"M14 10v4m0 1v1":"M12 13h4",
+            stroke:"var(--bg)",fill:"none","stroke-width":1.5});
+        }
         g.onclick = () => select(m.name);
         g.onkeydown = (e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -878,51 +1441,24 @@
             select(m.name);
           }
         };
-        if (m.name !== "you") {
-          const chip = button(m.name + " · " + stateLabel(m.state),
-            () => select(m.name), active ? "sel" : "");
-          chip.dataset.member = m.name;
-          chip.setAttribute("aria-pressed", active);
-          $("roster").append(chip);
-        }
       }
+      svg.style.width = w + "px";
       $("graph").replaceChildren(svg);
+      const open = $("routes").firstChild?.open;
+      $("routes").replaceChildren();
       if (other.length) {
-        const routes = el("details", undefined, "dim");
+        const routes = el("details");
+        routes.open = open;
         routes.append(el("summary", t("outside", other.length)), ...other);
-        $("graph").append(routes);
+        $("routes").append(routes);
       }
-      if (graphFocus || chipFocus) {
-        const controls = document.querySelectorAll(graphFocus ? "#graph g" : "#roster button");
-        [...controls].find((e) => e.dataset.member === focusName)?.focus({ preventScroll: true });
-      }
-      if (d.errors?.length)
-        $("graph").append(el("p", d.errors.join(" "), "warn"));
-      const m = roster.find((m) => m.name === selected) || roster[0];
-      const who = $("who");
-      who.replaceChildren(
-        el("b", mailName(m.name)),
-        ...(m.brief && m.brief !== d.title ? [el("p", m.brief)] : []),
-        el("p", m.name === "you" ? t("fromPanel") : [m.address, m.session].filter(Boolean).join(" · "), "dim"),
-      );
-      const actions = el("div", undefined, "row");
-      if (m.handle && m.address) {
-        const focus = button(t("focus"), () => busy(focus, () => rpc("focus", { target: m.address })));
-        actions.append(focus);
-      }
-      if (canReceive(m)) {
-        const choose = button(t("setRecipient"), () => {
-          if (sending) return;
-          $("recipient").value = m.address;
-          updateSend();
-          $("body").focus();
-        });
-        choose.id = "choose";
-        choose.disabled = !!sending;
-        actions.append(choose);
-      }
-      if (actions.childElementCount) who.append(actions);
+      if (graphFocus)
+        [...svg.querySelectorAll("g")].find(e => e.dataset.member === focusName)?.focus({preventScroll:true});
+
     }
+    window.addEventListener("resize", () => {
+      if (activeTab === "network" && data && !guide) draw(data);
+    });
     function canReceive(m) {
       return !!m.address;
     }
@@ -931,16 +1467,23 @@
     }
     function updateSend() {
       $("recipient").disabled = !!sending;
-      if ($("choose")) $("choose").disabled = !!sending;
+      for (const control of document.querySelectorAll(".choose")) control.disabled = !!sending;
       $("send").disabled = !!sending || !recipient() || !$("body").value.trim();
     }
-    $("recipient").onchange = $("body").oninput = updateSend;
+    function fitBody() {
+      const input = $("body");
+      input.style.height = "auto";
+      input.style.height = input.scrollHeight + "px";
+    }
+    $("recipient").onchange = updateSend;
+    $("body").oninput = () => { rememberPosition(); fitBody(); updateSend(); restorePosition(); };
     function mailName(name) {
       if (name === "you") return t("panel");
       return data.members.some(m => m.name === name) ? "@" + name : name;
     }
     function detail(d) {
       if (split ? data && d.id !== data.id : d.id !== id) throw Error(t("mismatch"));
+      rememberPosition();
       const prior = recipient();
       data = d;
       const options = d.members.filter(canReceive).map(m =>
@@ -950,22 +1493,34 @@
         $("recipient").value = prior.address;
       $("title").textContent = d.title;
       $("run").textContent = d.id;
-      draw(d);
-      $("count").textContent = d.posts.length ? t("recent") : "";
+      $("meta").textContent = [runCounts(d), t("started", time(d.created))].join(" · ");
+      $("detailError").textContent = (d.errors || []).join(" ");
+      $("replay").disabled = !d.replay?.length;
+      const selection = d.members.find(m => m.name === selected) || (selected === "you" && {name:"you"});
+      $("who").replaceChildren(...(graphSelection && selection ? [profile(selection,true)] : []));
+      overview(d);
+      members(d);
       const root = $("posts");
-      root.replaceChildren();
+      const count = el("div",d.posts.length ? t("recent") : "", "dim");
+      count.id = "count";
+      root.replaceChildren(count);
       if (!d.posts.length) root.append(el("p", t("noMail"), "dim"));
-      for (const p of [...d.posts].reverse()) {
+      for (const p of d.posts) {
         const card = el("article");
+        card.dataset.seq = p.seq;
         const delivery = p.deliveries[0];
-        card.append(
-          el("b", mailName(p.author) + " → " + mailName(delivery.target)),
-          el("time", time(p.created) + " · " + stateLabel(delivery.state)),
-        );
-        if (p.subject) card.append(el("p", p.subject, "dim"));
-        card.append(el("p", p.body));
+        const content = el("div",undefined,"grow");
+        const info = el("div",undefined,"row");
+        info.append(el("b", mailName(p.author) + " → " + mailName(delivery.target)),
+          el("time",time(p.created) + " · " + stateLabel(delivery.state)),
+          el("small","#" + p.seq,"seq"));
+        content.append(info);
+        if (p.subject) content.append(el("p",p.subject,"dim"));
+        content.append(el("p",p.body));
+        card.append(face(p.author),content);
         root.append(card);
       }
+      showTab(activeTab);
       $("detail").style.visibility = "";
       $("detail").inert = false;
       $("split").disabled = $("split").hasAttribute("aria-busy");
@@ -976,9 +1531,10 @@
       if (guide || loading === epoch) return;
       const ticket = epoch;
       loading = ticket;
+      const version = listVersion;
       try {
         const value = await rpc(id ? "view" : "list");
-        if (ticket !== epoch) return;
+        if (ticket !== epoch || version !== listVersion) return;
         const s = JSON.stringify(value);
         if (previous !== s) {
           if (id) detail(value);
@@ -1032,17 +1588,19 @@
       const body = $("body").value.trim();
       const member = recipient();
       if (!body || !member || $("detail").inert || sending) return;
+      rememberPosition();
       const ticket = { name: member.name, version: languageVersion };
       sending = ticket;
       updateSend();
       const status = $("postStatus");
       status.classList.remove("warn");
       status.textContent = t("sending", member.name);
+      restorePosition();
       try {
         const receipt = await rpc("post", { body, target: member.address });
         if (ticket !== sending) return;
         if (!receipt.messageId) throw Error(t("unconfirmed"));
-        if ($("body").value.trim() === body) $("body").value = "";
+        if ($("body").value.trim() === body) { $("body").value = ""; fitBody(); }
         status.textContent = t("sent", member.name);
         if (loading === epoch) refreshAfterSend = epoch;
         else refresh();

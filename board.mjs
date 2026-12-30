@@ -179,34 +179,120 @@ function registration(row) {
   }
 }
 
-function roster(r, messages, previous = []) {
+function roster(r, messages, previous) {
   const address = "run:" + r.id;
   const lead = {
     name: "coordinator",
     address,
     handle: terminal(r.coordinator_handle) ? r.coordinator_handle : null,
     brief: title(r),
+    sent: previous?.members[0].sent ?? 0,
+    received: previous?.members[0].received ?? 0,
+    report: null,
+    reportSeq: null,
+    assignedSeq: null,
   };
-  const members = [lead, ...previous.slice(1)];
+  const members = previous ? previous.members.slice(1).map((m) => ({ ...m })) : [];
+  const byAddress = new Map(members.map((m) => [m.address, m]));
   const names = new Set(members.map((m) => m.name));
-  const handles = new Set(members.map((m) => m.handle));
-  for (const row of messages) {
-    if (row.from_handle !== address && (!lead.handle || row.from_handle !== lead.handle)) continue;
-    const name = registration(row);
-    if (!name || names.has(name) || handles.has(row.to_handle)) continue;
-    names.add(name);
-    handles.add(row.to_handle);
-    members.push({
-      name,
-      address: row.to_handle,
-      handle: row.to_handle,
-      brief: row.body.slice(0, 2000),
-    });
+  // Keep only counts for terminals seen before registration, never report markers.
+  const unbound = new Map(previous?.unbound);
+  function tally(handle, member, field) {
+    if (member) member[field]++;
+    else if (terminal(handle)) {
+      const counts = unbound.get(handle) ?? { sent: 0, received: 0 };
+      unbound.set(handle, { ...counts, [field]: counts[field] + 1 });
+    }
   }
-  return members;
+  members.unshift(lead);
+  byAddress.set(address, lead);
+  if (lead.handle) byAddress.set(lead.handle, lead);
+
+  // Apply events in native sequence order. A later binding cannot validate an
+  // earlier report, and neither read receipts nor live agent state are events.
+  for (const row of messages) {
+    const from = byAddress.get(row.from_handle);
+    let to = byAddress.get(row.to_handle);
+    if (from === lead && !to) {
+      const name = registration(row);
+      if (name && !names.has(name)) {
+        to = {
+          name,
+          address: row.to_handle,
+          handle: row.to_handle,
+          brief: row.body.slice(0, 2000),
+          ...(unbound.get(row.to_handle) ?? { sent: 0, received: 0 }),
+          report: "pending",
+          reportSeq: null,
+          assignedSeq: row.sequence,
+        };
+        unbound.delete(row.to_handle);
+        names.add(name);
+        byAddress.set(to.address, to);
+        members.push(to);
+      }
+    }
+    tally(row.from_handle, from, "sent");
+    tally(row.to_handle, to, "received");
+    if (
+      from === lead &&
+      to &&
+      to !== lead &&
+      row.subject !== registrationSubject &&
+      (row.type === "handoff" || row.type === "dispatch")
+    ) {
+      to.assignedSeq = row.sequence;
+      to.brief = row.body.slice(0, 2000);
+      to.report = "pending";
+      to.reportSeq = null;
+    }
+    if (to === lead && from && from !== lead) {
+      const done = row.subject.includes("[done]");
+      const blocked = row.subject.includes("[blocked]");
+      if (done === blocked) continue;
+      from.report = done ? "done" : "blocked";
+      from.reportSeq = row.sequence;
+    }
+  }
+  return { members, unbound };
 }
 
-function project(r, { members, messages, count, errors }, text, sender) {
+// Orca's SQLite datetime('now') strings are UTC, even without a zone suffix.
+// Reject calendar overflow and shorthand that Date.parse would silently coerce.
+function timestamp(value) {
+  if (typeof value !== "string") return null;
+  const parts =
+    /^(\d{4}-\d\d-\d\d)[ T]((?:[01]\d|2[0-3]):\d\d:\d\d(?:\.\d+)?)(Z|[+-]\d\d:\d\d)?$/.exec(value);
+  if (!parts) return null;
+  const [, date, time, zone = "Z"] = parts;
+  const ms = Date.parse(date + "T" + time + zone);
+  if (!Number.isFinite(ms)) return null;
+  if (new Date(date).toISOString().slice(0, 10) !== date) return null;
+  return ms;
+}
+
+function latest(...times) {
+  const valid = times.filter(Number.isFinite);
+  return valid.length ? Math.max(...valid) : null;
+}
+
+function summary(r, { members, count, errors, historyComplete }) {
+  const progress = { total: members.length - 1, done: 0, blocked: 0, pending: 0 };
+  for (const m of members) if (m.report) progress[m.report]++;
+  return {
+    id: r.id,
+    title: title(r),
+    created: timestamp(r.created_at),
+    size: members.length,
+    count,
+    errors,
+    historyComplete,
+    progress: historyComplete ? progress : null,
+  };
+}
+
+function project(r, history, text, sender) {
+  const { members, messages } = history;
   const aliases = new Map([[sender, "you"]]);
   for (const m of members) {
     aliases.set(m.address, m.name);
@@ -216,10 +302,12 @@ function project(r, { members, messages, count, errors }, text, sender) {
   const alias = (address) =>
     aliases.get(address) ?? (names.has(address) ? text.address + " " + address : address);
   const edges = new Map();
+  const replay = [];
   for (const row of messages) {
     const author = alias(row.from_handle),
       target = alias(row.to_handle);
     if (!author || !target || author === target) continue;
+    replay.push({ seq: row.sequence, author, target, created: timestamp(row.created_at) });
     const key = JSON.stringify([author, target]);
     edges.set(key, {
       author,
@@ -234,19 +322,16 @@ function project(r, { members, messages, count, errors }, text, sender) {
     author: alias(row.from_handle),
     subject: row.subject.slice(0, 400),
     body: row.body.length > 4000 ? row.body.slice(0, 4000) + "…" : row.body,
-    created: Date.parse(row.created_at),
+    created: timestamp(row.created_at),
     deliveries: [
       { target: alias(row.to_handle), state: row.read === 1 ? "read" : "queued", detail: "" },
     ],
   }));
   return {
-    id: r.id,
-    title: title(r),
-    created: Date.parse(r.created_at),
-    count,
-    errors,
+    ...summary(r, history),
     members,
     posts,
+    replay,
     edges: [...edges.values()],
   };
 }
@@ -271,6 +356,7 @@ export function openBoard(locale) {
     let messages = [];
     let retryAt;
     let observed;
+    let lastMail = null;
     for (const limit of limits) {
       let page;
       try {
@@ -288,19 +374,26 @@ export function openBoard(locale) {
         !full && prior?.key === key && Date.now() < prior.expires
           ? messages.findIndex((m) => m.id === prior.id && m.sequence === prior.sequence)
           : -1;
+      // Message sequence orders delivery, not wall time. Preserve the maximum
+      // when the relevant message leaves the 200-message window.
+      const added = messages.slice(anchor + 1);
+      lastMail = anchor >= 0 ? prior.lastMail : null;
+      for (const m of added) {
+        const created = timestamp(m.created_at);
+        if (created !== null && (lastMail === null || created > lastMail)) lastMail = created;
+      }
       if (anchor >= 0 && prior.incomplete) {
         retryAt = prior.expires;
         observed = prior.count + messages.length - anchor - 1;
         break;
       }
       if (full || anchor >= 0) {
-        const added = messages.slice(anchor + 1);
         const count = added.length + (full ? 0 : prior.count);
         if (count >= limits.at(-1)) {
           observed = count;
           break;
         }
-        const members = roster(r, added, full ? [] : prior.members);
+        const { members, unbound } = roster(r, added, full ? undefined : prior);
         const last = messages.at(-1);
         if (last && count >= 200)
           cache.set(r.id, {
@@ -308,11 +401,20 @@ export function openBoard(locale) {
             id: last.id,
             sequence: last.sequence,
             members,
+            unbound,
+            lastMail,
             count,
             expires: full ? Date.now() + 60000 : prior.expires,
           });
         else cache.delete(r.id);
-        return { messages: messages.slice(-200), members, count, errors: [] };
+        return {
+          messages: messages.slice(-200),
+          members,
+          lastMail,
+          count,
+          historyComplete: true,
+          errors: [],
+        };
       }
     }
     // Back off on expensive, incomplete reads. Never reuse an unverified binding.
@@ -325,12 +427,15 @@ export function openBoard(locale) {
         sequence: last.sequence,
         count,
         incomplete: true,
+        lastMail,
         expires: retryAt ?? Date.now() + 30000,
       });
     else cache.delete(r.id);
     return {
       messages: messages.slice(-200),
-      members: roster(r, []),
+      members: roster(r, []).members,
+      historyComplete: false,
+      lastMail,
       count,
       errors: [text.history],
     };
@@ -357,19 +462,14 @@ export function openBoard(locale) {
     async function collect() {
       for (const r of queue) {
         const h = await history(r);
-        rows.push({
-          id: r.id,
-          title: title(r),
-          created: Date.parse(r.created_at),
-          size: h.members.length,
-          count: h.count,
-          last: Date.parse(h.messages.at(-1)?.created_at ?? r.created_at),
-          errors: h.errors,
-        });
+        const row = summary(r, h);
+        rows.push({ ...row, last: latest(row.created, timestamp(r.updated_at), h.lastMail) });
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, runs.size) }, collect));
-    return rows.sort((a, b) => b.last - a.last || a.id.localeCompare(b.id));
+    return rows.sort(
+      (a, b) => (b.last ?? -Infinity) - (a.last ?? -Infinity) || a.id.localeCompare(b.id),
+    );
   }
   async function view(id) {
     const r = await run(id);
@@ -388,7 +488,14 @@ export function openBoard(locale) {
         agents.agents.find((a) => a.kind === "terminal" && a.terminalHandle === m.handle);
       const workspace = t?.worktreeId || a?.worktreeId;
       const state = t && !t.connected ? "disconnected" : a?.state || "unknown";
-      return { ...m, workspace, session: a?.orcaSessionId, state };
+      return {
+        ...m,
+        ...(!h.historyComplete && { sent: null, received: null }),
+        workspace,
+        session: a?.orcaSessionId,
+        agent: a?.agent ?? null,
+        state,
+      };
     });
     data.workspace = data.members[0].workspace;
     return data;

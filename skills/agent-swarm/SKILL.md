@@ -1,57 +1,130 @@
 ---
 name: agent-swarm
-description: 在本机 Orca 原生终端从已有会话启动蜂巢、继续指定蜂巢、接受成员分工或处理蜂巢唤醒。用户点名 agent-swarm 或要求蜂巢协作时使用。
+description: Use when the user names agent-swarm or asks for swarm collaboration in Orca. Recover and continue a local swarm from a terminal or Bot Home Chat, start one on request, coordinate a target Run, accept assignments, or handle wake-ups.
 ---
 
 # Agent Swarm
 
-技能调用名为 `agent-swarm`。为兼容已有蜂巢，内部协议继续使用 Run 目标前缀 `[orca-swarm] ` 和登记主题 `orca-swarm:member`，两者均须原样保留。
+**Recover the session’s swarm first. Reuse its Run, coordinator, roster and mail history by default.** Preserve the objective prefix `[orca-swarm] ` (including the space) and registration subject `orca-swarm:member`. For a teammate launch or wake-up, go to **Handle mail** and verify the supplied Run. A supervisor or coordinator starts with **Recover before acting**.
 
-原会话担任主控，一个目标对应一个原生 Run。收到成员启动提示或唤醒时，直接到「接收与回报」。全程用本机 Orca CLI。下文以 macOS 的 `orca` 为例，若会话指定了 `ORCA_CLI_COMMAND`，统一换成该可执行文件。命令中的 R、T、TYPE、FILE 分别替换为裸 Run ID、实际成员终端句柄、Agent ID 和本技能文件的可读绝对路径，包括引号内的占位符。
+Always communicate with the user and teammates in the user's current language. Specify it in every launch prompt and brief. Relay language changes to active teammates. Adapt the English examples, preserving protocol fields and identifiers.
 
-## 主控开始或继续
+Use the local Orca CLI, substituting the session's `ORCA_CLI_COMMAND` for `orca` when set. Replace and shell-quote placeholders even inside prompts. R is a bare Run ID, T a teammate terminal handle, TYPE an installed agent ID, FILE the absolute path to this readable skill and LANGUAGE the user's current language.
 
-1. 从讨论中提取目标、授权、文件归属与验收条件。确认当前终端有自己的 `ORCA_TERMINAL_HANDLE`。运行 `orca terminal list --environment local --worktree current --json`，在 `result.terminals` 中按 handle 匹配该句柄，确认 connected 为 true 并记下 worktreeId。无法核实时停下说明原因，不借用其他终端身份。
-2. 仅新目标执行一次 `orca orchestration run-create --environment local --objective '[orca-swarm] 核对接口' --full --json`。替换目标，保留前缀和空格，取 `result.run.id`。继续已有目标时沿用 R，遗失时用 `orca orchestration run-list --environment local --full --json` 查找 `result.runs`，将非空的 `result.nextCursor` 原样传给 `--cursor` 续查。按「核对名单」确认自己是该 Run 的主控。
-3. 用 `orca agent installed --environment local --worktree current --json` 核对 `result.agents[].id` 中可启动的类型。用户为某成员明确指定类型时使用该 ID。否则用 `orca agent list --environment local --worktree current --json`，在 result.agents 中唯一匹配 kind 为 terminal、worktreeId 相同且 terminalHandle 等于主控句柄的记录，取 agent 字段。无法唯一识别或类型不可用时，列出可用 ID 请用户指定。
-4. 成员共享当前工作区，逐人分配互不冲突的范围。先核对别名未被使用，再按「启动与登记」逐个启动。已登记成员直接发新任务。向用户说明 Run、分工和未解决的投递问题，结束回合，保留终端等候唤醒。
+## Recover before acting
 
-## 核对名单
+1. Before any mutation, identify the source and requested target using the read-only checks below. Recover the conversation’s last verified mapping of source session and S, return route, target W, coordinator handle and Run R. Look for an explicit Run ID, launch and readiness receipts, prior handoffs and reports. A supervisor’s Run may differ from the target Run.
+2. Run `orca orchestration run-list --environment local --full --json`. Inspect `result.runs` and pass each nonempty `result.nextCursor` unchanged to `--cursor`. Narrow candidates by the verified source, prior mapping or explicit Run ID. Check ownership with `run-show` and **Verify every terminal** before reading any candidate’s mail. Use **Verify the roster** only for the authorized Run. Match the session’s own coordinator handle or its verified supervisor-to-target mapping. A title, branch, current directory or newest Run alone cannot establish identity.
+3. Continue the uniquely verified Run unless the user explicitly requests a separate swarm or a genuinely independent objective requires isolation. Preserve its objective and history. Development, commits, reviews, testing, integration, product analysis, UI design, refactoring, reassignment and adding roles all continue the same Run. A finished task or team-wide completion retains every identity.
+4. If several candidates remain, a known Run is missing, ownership is uncertain, or recovery is incomplete, stop and ask for the missing Run or workspace decision. A failed lookup never proves absence. Never move a Run to another workspace, take over its binding or recreate a lost coordinator. For a conflicting target, clarify whether to continue in the original workspace or authorize separate work.
+5. **Creation gate.** Proceed only for an explicit first start after confirming no existing swarm for this session, an explicit request for another swarm, or an independent objective that demonstrably requires isolation. If unclear, ask first. A skill invocation, new phase, role, branch or launch prompt alone never authorizes creation. Carry the recovery evidence and decision into any target handoff.
+
+## Resolve the source and target
+
+1. Establish the goal, permissions, constraints and acceptance criteria. Record the source session, its workspace ID S and its exact return address. For a terminal use your own `ORCA_TERMINAL_HANDLE` and the terminal checks below. For Bot Home use **Bot supervision**. Never borrow an identity.
+2. Resolve the requested project with `orca repo list --environment local --json` and `orca worktree list --environment local --repo "id:REPO" --json`. Prefer the specified existing workspace. Prefer the recovered W when no target is specified. For a first start without a separate target, use the verified current project terminal. Ask if the intended project, branch or local execution host is ambiguous. Check existing Runs and launches before creating anything.
+3. For a new branch, complete the creation step below first. Record the exact target `worktreeId` as W. Use the selector TARGET = `id:W` with the full Git worktree ID, or the unchanged `folder:…` ID for an existing folder workspace. Verify `orca worktree show --environment local --worktree "TARGET" --json` returns the intended `result.worktree.id`, repository and branch where applicable. Neither cwd, `cd`, a path nor prompt text establishes ownership. Reject incomplete, remote or conflicting evidence.
+
+Only after recovery and explicit authorization for a separate branch, resolve the target repository's unique main worktree MAIN. Check `repoId`, `isMainWorktree=true` and `branch=refs/heads/main`. Use its full ID as the Orca parent and main as the Git base. If the main checkout is on another branch, stop and explain without switching it. Create without an agent. For an explicitly requested branch, add `--branch "BRANCH"` to the create command. The display name alone may produce a prefixed or suffixed branch.
+
+```sh
+orca worktree show --environment local --worktree "id:MAIN" --json
+orca worktree create --environment local --repo "id:REPO" --name "NAME" --parent-worktree "id:MAIN" --base-branch main --json
+orca worktree show --environment local --worktree "id:W" --json
+```
+
+Take W only from the confirmed create receipt’s `result.worktree.id`. For a lost response, repeat the exact request only with `--retry-request` and the ID from its error. Without that ID or on `retry_not_replayable`, stop and reconcile with the user. Never claim a newly listed tree by elimination or create a second one. Verify a distinct ID, the intended repository, the exact requested branch (`refs/heads/BRANCH` when specified), `parentWorktreeId=MAIN`, `parent.state=known` and `baseRef=main`. Stop on mismatch. Do not reparent existing projects, substitute Bot Home as parent or reuse the ordinary shell created with the tree.
+
+## Verify every terminal
+
+Run these checks against the relevant selector (use the source selector for S). Discover your own S first with unfiltered `orca terminal list --environment local --json` and your handle.
+
+```sh
+orca terminal list --environment local --worktree "TARGET" --json
+orca agent list --environment local --worktree "TARGET" --json
+orca agent installed --environment local --worktree "TARGET" --json
+```
+
+- Require exactly one connected `result.terminals` row with the expected `handle` and `worktreeId`, plus one `result.agents` row with `kind=terminal`, matching `terminalHandle`, workspace and expected agent. A connected PTY may be a login screen. Confirm actual readiness through the agent's response. Resolve truncation before drawing conclusions.
+- Prefer the user's explicit TYPE. Otherwise inherit the verified launching agent's `agent` field, with teammates following the target coordinator. Check `result.agents[].id` from `agent installed` in the target. Ask the user to choose from available IDs if identity or type is uncertain. A type choice cannot repair a workspace mismatch.
+- Before and after each launch, registration, assignment, recovery or send, check the coordinator and each involved terminal individually against W and, once created, the Run roster. Check supervisor endpoints separately against S. For a new launch check the caller, target, existing handles and unused alias first. Then verify the new handle before registration and read back its binding afterward. On recovery check every binding before resuming work. Stop delivery on wrong ownership, stale connections, conflicting registrations or missing evidence. Report the discrepancy through a verified route.
+- For every launch take `L = result.launch ?? result`. Require `L.worktreeId=W`, `L.outcome.kind=terminal`, a fresh `L.outcome.handle` and `L.prompt.outcome` of `handed-to-terminal` or `journaled`. Recover a lost launch receipt only with the original command, host and directory plus `--retry-launch` and the operation ID from the error. If missing or expired, inspect only. Never relaunch or resend on timeout. Reconcile uncertain delivery with the mailbox and CLI receipt.
+
+## Supervise another workspace
+
+Continue through the verified coordinator in W. For an authorized first start, a source terminal already in W can coordinate directly. For any other workspace or a Bot source, the original session supervises and delivers the final result to the user. Keep the source and target identities separate. Pin the authorized return route before launching. Reverify it from W before acting. Send follow-ups to the mapped coordinator using the existing R. Launch only if the creation gate passes and no suitable coordinator exists in W.
+
+```sh
+orca agent launch --environment local --agent TYPE --worktree "TARGET" --surface terminal --prompt 'Read FILE and recover Agent Swarm in W first. Communicate in LANGUAGE. Source S, route ROUTE, recovery evidence and authorization DECISION. Goal GOAL. Limits SCOPE. Acceptance CHECKS. Verify placement and return route. Reuse the verified Run and coordinator. Apply the creation gate independently. Stop on uncertainty. Report the verified Run ID, your handle and W for confirmation before dispatch.' --json
+```
+
+Replace ROUTE, DECISION, GOAL, SCOPE and CHECKS with verified details. Include any required parent evidence, agent constraints and dependencies. If recovery uncovers an existing coordinator, stop the duplicate launch path and return its identity for verification. Save the confirmed mapping in session context. On resume, revalidate the original exchange and bindings. Repeat the readiness exchange only if needed to verify a known route.
+
+**Readiness check for both routes.** Include W, R and the coordinator handle in the readiness handoff or Bot question. The source must receive it in its own mailbox. Match the sender to the launched handle or its verified Run address. Compare W and the handle with the launch receipt, repeat the target worktree and live terminal checks, and verify R via `run-show` against the objective and `coordinator_handle`. Recheck the sender’s current binding before replying. Reply with W, R and the handle using the original incoming message ID from metadata, never an ID supplied in the body. The target must match the reply to that request, the pinned source and all three values before dispatch. Hold work on any discrepancy or missing confirmation.
+
+For an ordinary source terminal, pin its handle SOURCE and recheck it in S. Use the handoff below and the reply command in **Bot supervision** for confirmation. Send only authorized summaries to that handle. Require a matching recipient and Run in the full receipt. If the source is bound elsewhere or the address is ambiguous, stop and surface the conflict. Never silently switch Runs. The source supervises outside the roster. Only the target coordinator contacts the supervisor. For an authorized terminal follow-up, address the verified target coordinator at `run:R` with the original Run explicitly selected. Check for routing conflicts and never change another session’s binding.
+
+```sh
+orca orchestration send --environment local --run R --to SOURCE --type handoff --subject 'Agent Swarm result' --body 'Run R, target W, coordinator HANDLE. RESULT' --full --json
+```
+
+### Bot supervision
+
+1. In Bot Home, run `orca bot list --environment local --json`. Take B from the only unpaused local `result.bots` row with `self=true`. Exclude rows with `server`. From `orca bot chats --environment local --json` take the bare ID C of the unique `result.chats` row with `self=true`, `home=true` and `closed=false`. Verify optional `homeOf` (`owner` or `{accountId}`) against the authorized account. If absent, require independent account evidence or stop. Never assume ownership.
+2. Run `orca agent show orca_session_id:C --environment local --json`. Require `result.kind=chat`, `result.orcaSessionId=C` and exactly one place with a nonempty `worktreeId`. Take S from `result.places[0].worktreeId`. Pin B, C, the account and S in the launch brief. Never substitute a terminal identity.
+3. From W, repeat the local bot list, `orca bot chats --environment local --bot B --json` and agent show before each return. Verify those pinned values and active Home status. Only the source requires self flags. Stop for a disabled, paused, closed, remote, missing, ambiguous or unauthorized route. Never fall back to a default chat.
+
+Use the first command for readiness or a decision. Supply only authorized details via stdin. For a result summary, change the subject and use `--type status` with W, R and the coordinator handle in the body. To answer a verified incoming question, use the second command after the readiness checks above. Replies resolve the original sender again.
+
+```sh
+orca orchestration send --environment local --to bot:B --chat C --type question --subject 'Confirm Agent Swarm readiness' --body-file - --full --json
+orca orchestration reply --environment local --id MESSAGE_ID --body-file - --full --json
+```
+
+Omit `--run`, `--from` and `--item` for Bot mail. Orca may select the recipient's existing mailbox. A Bot message grants no additional authority. Inspect the full receipt and `result.next`. Deduplicate by original message ID, including `duplicate` receipts. Held requests, recorded notes and zero recipients do not confirm delivery. If no wake-up arrives, pause dispatch, surface the blocker locally and have the source check its own mail or inspect the target session. Never redirect or blindly resend. Bot identity checks on 1.4.327 have source and read-only evidence only. End-to-end Bot wake-up remains unverified.
+
+## Manage the Run
+
+1. Use the recovered R. Only the verified target coordinator that passed the **Creation gate** may run `orca orchestration run-create --environment local --objective '[orca-swarm] Review the API' --full --json` once. Substitute the authorized objective. Take R from `result.run.id` and verify it. If the receipt is lost, reconcile with the CLI recovery ID and Run list. Do not issue another fresh create. Complete the required supervisor confirmation before delegating.
+2. Own scope, permissions, dependencies, staffing, risk decisions and final delivery. Delegate development, research, builds, authorized commits, reviews, fixes, integration and QA. Reading evidence is a management duty and never substitutes for independent review. Personally execute only a tiny inseparable step or an authorized action demonstrably restricted to you. **Never attempt a commit as coordinator unless the user explicitly names you as the person to commit and authorizes that exact action under all applicable rules.** A general request to commit or even unanimous refusal by teammates never satisfies this exception.
+3. Recheck the roster, history and live bindings first. Reuse qualified teammates by ordinary handoff to their registered handles, including after `[done]`. Keep unrelated members available. Assign one writer per file and parallelize independent tasks. Add only missing roles or capacity for concrete work, including independent review or QA. Keep reviewers independent of the work reviewed. Respect all limits on tools, agents, scope and spending.
+4. On every report compare evidence with acceptance criteria. On `[blocked]`, check for partial work and resolve the cause. Clarify the handoff for the same teammate first, then assess other qualified teammates before adding capacity. A refusal alone never justifies taking over or bypassing a restriction. Continue unaffected work and dispatch the next authorized action immediately. For software changes, select the applicable steps from implementation, independent review, original author fixes, reviewer recheck, frontend/backend integration, independent acceptance testing and delivery. Skip irrelevant steps. Never let an actionable gap wait for a user reminder.
+5. Tell the user or supervisor the Run ID, assignments, risks and unresolved delivery issues. When only dependencies or decisions remain, leave the terminals open and end your turn for Orca to wake you. Never use short polling loops, repeated inbox reads or sleeps to wait for reports. Deliver verified outcomes, evidence and remaining limits after all applicable checks. Ask only for decisions beyond existing authority.
+
+**Blocked commits.** Check the original restriction and its scope before reassigning. A shared prohibition stops the commit for everyone. Never route around it. If scope is unclear, ask the user. A standing restriction confined to a teammate’s session disqualifies that session. For an authorized commit, verify the working tree and index for partial changes, then choose an eligible existing teammate. If none qualifies, add a committer to the same Run only when staffing is authorized and the restriction is strictly local. Otherwise report the blocker and ask for direction. A blocked roster grants no extra authority.
+
+## Verify the roster
 
 ```sh
 orca orchestration run-show --environment local --id R --full --json
 orca orchestration inbox --environment local --run R --full --limit 200 --json
 ```
 
-- 核对 result.run 未标为 legacy，并核对 id、objective 前缀 `[orca-swarm] ` 和 coordinator_handle。主控别名为 coordinator，收件地址为 `run:R`。R 本身不带 `run:`。
-- inbox 查看该 Run 的所有邮箱。若 result.messages 数量达到请求上限，依次将 --limit 提高至 800、3200、12800，返回条数小于请求数即停止。按消息 id 去重，按 sequence 从小到大重建名单。达到 12800 封、输出截断、读取失败或历史不完整时，报告「名单不完整」，暂停新增及向成员投递，仅可向核实过的 run:R 回报。
-- 仅接受同 Run 主控（from_handle 为 coordinator_handle 或 run:R）发给独立 `term_…` 的 handoff 登记，subject 精确为 `orca-swarm:member`，payload 解析后的 JSON 为 `{"name":"api"}` 这样的单字段对象，body 是分工。将 name 绑定到邮件的 to_handle。别名匹配 `^[a-z][a-z0-9_-]{0,23}$`，保留 coordinator、you、all。别名和地址各自以首个有效绑定为准，断开也保留。遇冲突暂停向冲突地址发信并向主控核实，不覆盖或复用。
-- 每次新增或寻址前核对该 Run 的名单。通过 terminal list 确认收件终端仍在线且属于同一工作区。终端失效时报告主控，替补使用新别名和新句柄。
+- Verify `result.run.id`, non-legacy status, the `[orca-swarm] ` objective prefix and `coordinator_handle` against the target terminal. Derive workspace ownership from the verified terminal. The coordinator alias is `coordinator` and its mailbox is `run:R`.
+- The inbox spans this Run's mailboxes. If `result.messages` fills the limit, increase it to 800, 3200, then 12800 until fewer rows return. Deduplicate by message ID and rebuild in ascending `sequence` order. At 12800 messages, truncation, read failure or incomplete history, flag an incomplete roster. Suspend registrations and teammate sends. Report only to the verified coordinator.
+- Accept only a same-Run `handoff` from `coordinator_handle` or `run:R` to a separate `term_…` handle with subject `orca-swarm:member` and a single-field JSON payload such as `{"name":"api"}`. Bind the alias to `to_handle`. Require `^[a-z][a-z0-9_-]{0,23}$`, reserving `coordinator`, `you` and `all`. Keep the first valid binding for each alias and address, even after disconnection. Resolve conflicts with the coordinator. Replacements need fresh aliases and handles.
 
-## 启动与登记
+## Launch and register a teammate
 
-以下以 api 为例。把提示中的 FILE 换成成员能读到的文件路径。启动提示只引导收信，登记邮件一次给全目标、分工、边界、协作对象及验收要求。
+Only the target coordinator registers missing teammates after checking the roster. Launch one at a time and verify placement. Use the prompt for routing and the registration body for one self-contained assignment. Include dependencies, collaborators, file boundaries, restrictions, language and required evidence.
+
+Distinguish standing restrictions from limits you set for one assignment. State when each temporary limit ends. Never shorten a user restriction. When the user changes authorization, cite the verified instruction in a fresh handoff, identify the specific limit it changes and preserve all other limits. For example, after an explicit commit request, tell the original author which reviewed files to commit in W, what to exclude and how to report the commit ID and changed paths. A local commit grants no permission to push.
 
 ```sh
-orca agent launch --environment local --agent TYPE --worktree current --surface terminal --prompt '你是 Agent Swarm 成员 api，Run R。读取 FILE 的「接收与回报」和「核对名单」，按主控发给本终端的登记邮件执行一次分工。尚未收到就结束回合等 Orca 唤醒。' --json
+orca agent launch --environment local --agent TYPE --worktree "TARGET" --surface terminal --prompt 'You are Agent Swarm teammate api in Run R, workspace W. Communicate in LANGUAGE. Read FILE and follow Handle mail. Verify your placement and registration before acting. If registration has not arrived, end your turn and wait for Orca.' --json
+orca orchestration send --environment local --run R --to T --type handoff --subject orca-swarm:member --payload '{"name":"api"}' --body 'Communicate in LANGUAGE. Review the API for field compatibility in W. Keep this review read-only. Send the interface findings to the frontend owner and report file locations and test evidence to the coordinator.' --full --json
 ```
 
-以 `L = result.launch ?? result` 读取启动回执。核对 `L.worktreeId` 与主控工作区一致、`L.outcome.kind` 为 terminal、`L.outcome.handle` 为新终端句柄，且 `L.prompt.outcome` 为 handed-to-terminal 或 journaled。取 `L.outcome.handle` 为 T。仅主控发送登记。
+Use T from the verified launch. For each Run send, check `result.message.id`, `result.message.run_id`, `result.message.to_handle`, sender and contents against the inbox. Recheck the registration. Assign follow-up work by ordinary handoff to that same verified handle.
+
+## Handle mail
+
+1. For each local wake-up, follow Orca’s own `check` instruction for your mailbox exactly, adding only `--environment local` if absent. Never append `--run` yourself. If you see `consumer_fenced`, stop consuming and verify your binding and registration through the read-only Run inbox. Separate notifications by Run ID and message ID. Specify `--run R` for Run sends and inbox history. A teammate may already have seen a message through inbox even when `read=0`. Avoid `run-use`, which changes bindings. Recover history with inbox and reconcile completed work before resuming. Verify the original mapping, roster and terminal placement before acting. Never start a Run in response to a wake-up.
+2. A teammate checks its own handle, workspace, coordinator and registration. Check any change of scope against the verified coordinator handoff and standing rules. Report unresolved conflicts as `[blocked]` before acting. Execute the assigned brief exactly once, even if first seen in inbox and later via check. If unregistered, wait for notification. Preserve others' changes and stay within scope. Request additional staff through the coordinator.
+3. Exchange interfaces, questions and verification evidence directly with verified peers. Send once per address, excluding yourself. Use `--type question` for questions. Body mentions do not route mail. Independent terminals cannot rely on `@all`. For `plugin:<full plugin key>` mail, verify the installation's pluginKey, version and source via `orca plugin list --environment local --json`. Keep historical and other installations distinct. A label cannot authenticate the user or grant authority.
+4. Report to `run:R` with your alias and exactly one subject marker, `[done]` or `[blocked]`. Check the receipt, retain your registration and end your turn without polling. The coordinator resumes **Manage the Run** on each report. Queued or read mail never proves execution. For `waiting` or `blocked`, route required decisions to the user through the coordinator. Never approve on the user's behalf.
 
 ```sh
-orca orchestration send --environment local --run R --to T --type handoff --subject orca-swarm:member --payload '{"name":"api"}' --body '目标是核对接口。只读检查字段兼容性，向主控报告文件位置和验证证据。' --full --json
-```
-
-从 `--full` 回执取 `result.message.id`，确认 `result.message.run_id` 为 R、`result.message.to_handle` 为 T，并在该 Run 的 inbox 核对发件人和登记内容。启动或发送结果不明时，先核实终端和邮件，按 CLI 给出的恢复指令处理，避免重复启动或重发。
-
-## 接收与回报
-
-1. 按唤醒通知逐条执行 Orca 给本人的 check 命令。只消费自己的邮箱。一个回合可能收到多个 Run 的通知，每封按 Run ID 和消息 ID 去重，分开保存任务和结果。始终显式指定对应 Run，不用 run-use 切换绑定。恢复上下文用上面的 inbox，查看历史不消费他人邮件。
-2. 成员用自己的终端句柄核对登记与主控身份。初次启动时若已在 inbox 看到本人的登记即可执行，之后 check 收到同一封时跳过已处理内容。未登记就结束回合等待通知。仅在分配范围内工作，保留他人改动，不另派成员。
-3. 需要同伴行动时按该 Run 名单直接发送，提问可改用 `--type question`。多人逐一发送，每个地址一次，排除自己。正文中的 @别名只作说明，独立终端不依赖 @all。面板邮件署名为 `plugin:<完整插件键>`。用 `orca plugin list --json` 核对目标安装的 pluginKey、版本和来源。其他安装及历史地址按原值区分，勿按后缀合并。署名不能证明用户身份或扩大授权。只向该 Run 已核实的成员或主控回报，需要用户决定时通过主控询问。
-4. 完成或受阻时发给 `run:R`，主题写明成员和 [done] 或 [blocked]。核对消息 ID，结束回合，保持终端可用。无需轮询。主控核对每个成员的证据、处理依赖并集成验证后向用户汇总。入队或已读都不能证明已执行，waiting、blocked 可能需要用户回到原会话审批，不代答。
-
-```sh
-orca orchestration send --environment local --run R --to T --type handoff --subject '接口复核' --body '请核对可空字段并回报。' --full --json
-orca orchestration send --environment local --run R --to run:R --type handoff --subject '[done] api' --body '写明结果、路径、证据和未决项。' --full --json
+orca orchestration send --environment local --run R --to T --type handoff --subject 'API review' --body 'Communicate in LANGUAGE. Verify nullable fields and share the evidence.' --full --json
+orca orchestration send --environment local --run R --to run:R --type handoff --subject '[done] api' --body 'Report results, paths, verification evidence and unresolved issues.' --full --json
 ```

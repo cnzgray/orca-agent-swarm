@@ -18,6 +18,90 @@ import { openBoard, language } from "../board.mjs";
 import activate, { deactivate, serve } from "../worker.mjs";
 
 after(clean);
+test("列表创建时间仅取原值，更新取 Run 与可读邮件的最晚有效时间，未知排最后", async (t) => {
+  t.after(() =>
+    edit((data) => {
+      data.runs = [];
+      data.mail = {};
+    }),
+  );
+  const b = openBoard("zh");
+  const start = "2026-12-31 23:59:59";
+  const next = "2027-01-01T08:00:00+08:00";
+  const before = Date.UTC(2026, 11, 31, 23, 59, 59);
+  const after = before + 1000;
+  edit((data) => {
+    function add(n, created_at, updated_at, dates = []) {
+      const id = "run-" + n;
+      data.runs.push({ id, objective: "[orca-swarm] 同名", created_at, updated_at });
+      data.mail[id] = dates.map((date, i) => ({
+        ...mail(id, i + 1, "term_api", "run:" + id, "消息"),
+        created_at: date,
+      }));
+    }
+    add(1, start, undefined);
+    add(2, start, next);
+    add(3, start, next, [start]);
+    add(4, start, start, [next, "2027-01-01 00:00:01", "bad"]);
+    add(5, "2026-02-29 12:00:00", 0, [null, "", "invalid"]);
+    add(6, null, next);
+    add(7, next, start, [start]);
+    add(8, "1970-01-01 00:00:00", null);
+    add(9, null, undefined, ["1969-12-31 23:59:59"]);
+  });
+  assert.deepEqual(
+    (await b.list()).map((r) => [r.id, r.created, r.last]),
+    [
+      ["run-4", before, after + 1000],
+      ["run-2", before, after],
+      ["run-3", before, after],
+      ["run-6", null, after],
+      ["run-7", after, after],
+      ["run-1", before, before],
+      ["run-8", 0, 0],
+      ["run-9", null, -1000],
+      ["run-5", null, null],
+    ],
+  );
+  const view = await b.view("run-4");
+  assert.equal(view.created, before);
+  for (const rows of [view.posts, view.replay])
+    assert.deepEqual(
+      rows.map((m) => m.created),
+      [after, after + 1000, null],
+    );
+});
+
+test("最晚邮件移出最近 200 封后保留，重读 Run 更新时间且清空历史后不残留", async (t) => {
+  t.after(() =>
+    edit((data) => {
+      data.runs = [];
+      data.mail = {};
+    }),
+  );
+  const b = openBoard("en");
+  const id = seed();
+  edit((data) => {
+    data.mail[id] = Array.from({ length: 201 }, (_, i) =>
+      mail(id, i + 1, "term_api", "run:" + id, "进度"),
+    );
+    data.mail[id][0].created_at = "2027-01-01 00:00:00";
+  });
+  const last = async () => (await b.list())[0].last;
+  assert.equal(await last(), Date.UTC(2027, 0, 1));
+  edit((data) => data.mail[id].push(mail(id, 202, "term_api", "run:" + id, "进度")));
+  assert.equal(await last(), Date.UTC(2027, 0, 1));
+  edit((data) => {
+    data.runs[0].updated_at = "2027-01-02T00:00:00.123Z";
+  });
+  assert.equal(await last(), Date.UTC(2027, 0, 2) + 123);
+  edit((data) => {
+    data.mail[id] = [];
+    delete data.runs[0].updated_at;
+  });
+  assert.equal(await last(), Date.parse("2026-12-30T11:58:00Z"));
+});
+
 test("只列出原生蜂巢，按实际收发地址聚合，跨 Run 同名成员隔离", async () => {
   const b = openBoard("zh-CN");
   assert.deepEqual(await b.list(), []);
@@ -48,6 +132,19 @@ test("只列出原生蜂巢，按实际收发地址聚合，跨 Run 同名成员
   assert.equal(v.members[1].name, "api");
   assert.equal(v.members[2].state, "waiting");
   assert.equal(v.members[1].session, "session-api");
+  assert.equal(v.created, Date.parse("2026-12-30T11:58:00Z"));
+  assert.equal(v.historyComplete, true);
+  assert.equal(v.size, 3);
+  assert.deepEqual(v.progress, { total: 2, done: 0, blocked: 0, pending: 2 });
+  assert.deepEqual(rows[1].progress, v.progress);
+  assert.deepEqual(
+    v.members.map((m) => [m.agent, m.sent, m.received, m.report]),
+    [
+      ["codex", 2, 1, null],
+      ["codex", 1, 1, "pending"],
+      ["codex", 1, 2, "pending"],
+    ],
+  );
   assert.deepEqual(
     v.posts.map((p) => p.deliveries[0].state),
     ["queued", "queued", "read", "queued"],
@@ -90,6 +187,120 @@ test("只列出原生蜂巢，按实际收发地址聚合，跨 Run 同名成员
   assert.equal((await b.view(id)).count, 4);
 });
 
+test("归档按真实 Run 保存，重启与并发恢复不改原生数据，分屏禁止写入", async (t) => {
+  const first = seed(11),
+    second = seed(12);
+  edit((data) => {
+    data.mail[first] = [];
+  });
+  t.after(() => {
+    deactivate();
+    edit((data) => {
+      data.runs = data.runs.filter((r) => r.id !== first && r.id !== second);
+      delete data.mail[first];
+      delete data.mail[second];
+    });
+  });
+  const store = join(process.env.SWARM_FIXTURE_DIR, "storage.json");
+  const read = () => JSON.parse(readFileSync(store, "utf8"));
+  const write = (data) => writeFileSync(store, JSON.stringify(data));
+  write({ unrelated: true });
+  const start = () => {
+    let request;
+    activate({
+      panels: { handle: (_, fn) => (request = fn) },
+      storage: {
+        keys: async () => Object.keys(read()),
+        set: async (k, v) => write({ ...read(), [k]: v }),
+        delete: async (k) => {
+          const data = read();
+          delete data[k];
+          write(data);
+        },
+      },
+    });
+    return request;
+  };
+  let request = start();
+  const flags = async () =>
+    Object.fromEntries((await request({ action: "list" })).map((r) => [r.id, r.archived]));
+  const archive = (id, archived) => request({ action: "archive", id, archived });
+  const before = calls().length;
+  const initial = await flags();
+  assert.equal(initial[first], false);
+  assert.equal(initial[second], false);
+  assert.deepEqual(await archive(first, true), { id: first, archived: true });
+  assert.deepEqual(await flags(), { ...initial, [first]: true });
+  assert.equal((await request({ action: "view", id: first })).count, 0);
+  await Promise.all([archive(second, true), archive(first, false), archive(first, true)]);
+  assert.deepEqual(read(), {
+    unrelated: true,
+    ["archived:" + first]: true,
+    ["archived:" + second]: true,
+  });
+  deactivate();
+  request = start();
+  assert.deepEqual(await flags(), { ...initial, [first]: true, [second]: true });
+  const map = await serve(first, request);
+  t.after(() => map.server.close());
+  const { origin, hash } = new URL(map.url);
+  for (const archived of [false, true]) {
+    const response = await fetch(origin + "/board", {
+      method: "POST",
+      headers: { origin, authorization: "Bearer " + hash.slice(1) },
+      body: JSON.stringify({ action: "archive", id: second, archived }),
+    });
+    assert.equal(response.status, 400);
+    assert.match(await response.text(), /unavailable/);
+  }
+  assert.deepEqual(await archive(first, false), { id: first, archived: false });
+  assert.deepEqual(await flags(), { ...initial, [second]: true });
+  await archive(second, false);
+  assert.deepEqual(read(), { unrelated: true });
+  assert.ok(
+    calls()
+      .slice(before)
+      .every(
+        ([group, cmd]) =>
+          (group === "orchestration" && ["run-show", "run-list", "inbox"].includes(cmd)) ||
+          (["terminal", "agent"].includes(group) && cmd === "list"),
+      ),
+  );
+});
+
+test("归档拒绝伪造地址与非蜂巢，存储失败不确认成功且能重试", async (t) => {
+  const valid = seed(13);
+  let request;
+  const storage = {
+    keys: async () => [],
+    set: async () => {
+      throw Error("private host diagnostic");
+    },
+    delete: async () => {},
+  };
+  activate({ panels: { handle: (_, fn) => (request = fn) }, storage });
+  t.after(deactivate);
+  const archive = (id, archived = true, locale = "en") =>
+    request({ action: "archive", id, archived, locale });
+  const before = calls().length;
+  for (const id of ["run_../other", "run-a/b", "run_a\\b", "run_".padEnd(256, "x"), [valid], null])
+    await assert.rejects(archive(id), /Run ID/);
+  await assert.rejects(archive(valid, "false"), /Invalid request/);
+  assert.equal(calls().length, before);
+  for (const id of ["run_unrelated", "run_legacy", "run_missing"])
+    await assert.rejects(archive(id), /not found/);
+  await assert.rejects(archive(valid, true, "zh"), /插件存储/);
+  storage.set = async () => {};
+  await assert.rejects(archive(valid), /storage permissions/);
+  storage.keys = async () => ["archived:" + valid];
+  await assert.rejects(archive(valid, false), /storage permissions/);
+  assert.deepEqual(await archive(valid), { id: valid, archived: true });
+  storage.keys = async () => {
+    throw Error("private host diagnostic");
+  };
+  await assert.rejects(request({ action: "list", locale: "zh" }), /插件存储/);
+});
+
 test("仅主控能登记，别名和地址双向首绑，错误邮件不产生额外投递", async () => {
   const b = openBoard("zh-CN"),
     id = seed(3);
@@ -123,6 +334,63 @@ test("仅主控能登记，别名和地址双向首绑，错误邮件不产生�
   await assert.rejects(b.view(id), /其他 Run/);
 });
 
+test("按登记地址和方向认定最新回报，重派后仅等待该成员的新报告", async () => {
+  const b = openBoard("zh-CN"),
+    id = seed(10);
+  const lead = "term_original",
+    run = "run:" + id,
+    api = "term_other",
+    review = "term_offline";
+  const report = (seq, from, to, subject = "[done] api") => ({
+    ...mail(id, seq, from, to, "正文 [blocked]"),
+    subject,
+  });
+  edit((data) => {
+    data.mail[id].push(
+      report(6, review, run, "[done] review"),
+      mail(id, 7, run, review, "复核", "review"),
+      report(8, api, review),
+      report(9, "plugin:local.agent-swarm", run),
+      report(10, "api", lead),
+      { ...mail(id, 11, api, run, "[done] api"), read: 1 },
+    );
+  });
+  const pending = await b.view(id);
+  assert.equal(pending.members[1].state, "blocked");
+  assert.equal(pending.members[2].agent, null);
+  assert.equal(pending.members[2].sent, 1);
+  assert.deepEqual(pending.progress, { total: 2, done: 0, blocked: 0, pending: 2 });
+  edit((data) =>
+    data.mail[id].push(
+      report(12, api, run),
+      report(13, api, lead, "api [blocked]"),
+      report(14, review, run, "[done] review"),
+      report(15, api, run, "[blocked] or [done]"),
+      { ...mail(id, 16, lead, api, "仅同步"), type: "status" },
+      mail(id, 17, "plugin:local.agent-swarm", review, "用户留言"),
+      mail(id, 18, lead, api, "冲突登记", "other"),
+    ),
+  );
+  const mixed = await b.view(id);
+  assert.deepEqual(mixed.progress, { total: 2, done: 1, blocked: 1, pending: 0 });
+  assert.deepEqual(
+    mixed.members.map((m) => [m.report, m.reportSeq, m.assignedSeq]),
+    [
+      [null, null, null],
+      ["blocked", 13, 5],
+      ["done", 14, 7],
+    ],
+  );
+  edit((data) =>
+    data.mail[id].push({ ...mail(id, 19, run, review, "再次检查"), type: "dispatch" }),
+  );
+  const again = await b.view(id);
+  assert.deepEqual(again.progress, { total: 2, done: 0, blocked: 1, pending: 1 });
+  assert.equal(again.members[2].reportSeq, null);
+  assert.equal(again.members[2].assignedSeq, 19);
+  assert.equal(again.members[2].brief, "再次检查");
+});
+
 test("第 201 封仍能找回登记，近期缓存增量合并，重置和扩读失败不沿用旧名单", async () => {
   const b = openBoard("zh-CN"),
     id = seed(4);
@@ -131,11 +399,23 @@ test("第 201 封仍能找回登记，近期缓存增量合并，重置和扩读
       mail(id, 1, "term_original", "term_api", "接口", "api"),
       ...Array.from({ length: 200 }, (_, i) => mail(id, i + 2, "term_api", "run:" + id, "进度")),
     ];
+    data.mail[id][1].subject = "[done] api";
   };
   edit(expand);
   const first = await b.view(id);
   assert.equal(first.posts.length, 40);
   assert.equal(first.count, 201);
+  assert.equal(first.progress.done, 1);
+  assert.equal(first.members[1].sent, 200);
+  assert.deepEqual(
+    first.replay,
+    Array.from({ length: 200 }, (_, i) => ({
+      seq: i + 2,
+      author: "api",
+      target: "coordinator",
+      created: Date.UTC(2026, 11, 30, 12, 0, i + 2),
+    })),
+  );
   assert.deepEqual(first.edges, [
     { author: "api", target: "coordinator", weight: 200, latest: 201 },
   ]);
@@ -144,7 +424,17 @@ test("第 201 封仍能找回登记，近期缓存增量合并，重置和扩读
   edit((data) =>
     data.mail[id].push(mail(id, 202, "term_original", "term_review", "复核", "review")),
   );
-  assert.equal((await b.view(id)).members.length, 3);
+  const next = await b.view(id);
+  assert.equal(next.members.length, 3);
+  assert.equal(next.replay[0].seq, 3);
+  assert.equal(next.members[1].reportSeq, 2);
+  assert.equal(next.members[0].sent, 2);
+  assert.deepEqual(next.progress, { total: 2, done: 1, blocked: 0, pending: 1 });
+  edit((data) => data.mail[id].push(mail(id, 203, "term_original", "term_api", "补充")));
+  const reassigned = await b.view(id);
+  assert.equal(reassigned.members[1].report, "pending");
+  assert.equal(reassigned.members[1].received, 2);
+  assert.equal((await b.view(id)).members[1].received, 2);
   assert.equal(expansions(), n);
   edit((data) => (data.mail[id] = []));
   assert.equal((await b.view(id)).members.length, 1);
@@ -155,6 +445,10 @@ test("第 201 封仍能找回登记，近期缓存增量合并，重置和扩读
   const partial = await b.view(id);
   assert.match(partial.errors[0], /不完整/);
   assert.equal(partial.members.length, 1);
+  assert.equal(partial.historyComplete, false);
+  assert.equal(partial.progress, null);
+  assert.equal(partial.members[0].sent, null);
+  assert.equal(partial.members[0].received, null);
   assert.match((await openBoard("fr-FR").view(id)).errors[0], /Mail history is incomplete/);
   await assert.rejects(b.post(id, "term_api", "正文"), /收件人/);
   edit((data) => {
@@ -174,6 +468,7 @@ test("达到读取上限时拒绝按片段登记，避免每次刷新反复扩�
   try {
     const first = await b.view(id);
     assert.equal(first.count, 12800);
+    assert.equal(first.progress, null);
     assert.match(first.errors[0], /不完整/);
     const before = calls().length;
     await assert.rejects(b.post(id, "term_api", "核对"), /收件人/);
