@@ -534,7 +534,6 @@ export function alertMonitor(api) {
     const zh = locale === "zh-CN";
     const current = new Set();
     const uncertain = new Set();
-    const digest = parts => createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
     let unknown = 0;
     for (const row of rows ?? []) {
       const run = digest([row.id, row.created]);
@@ -605,9 +604,199 @@ function patrolReady(id, snapshot, binding) {
     lead.presence === "online" && lead.binding === binding &&
     ["working", "waiting", "blocked", "done"].includes(lead.state);
 }
+// Native Git worktree IDs are <repoId>::<path>. Folder IDs stand alone.
+// Keep paths and membership out of both panel messages and private storage.
+function workspaceKeys(id) {
+  const separator = id.indexOf("::");
+  const project = separator > 0 && !id.startsWith("folder:") ? id.slice(0, separator) : id;
+  return [digest(["workspace", id]), digest(["project", project])];
+}
+function digest(parts) {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
+}
+// workspace.readContext identifies the focused folder but not its Bot's project.
+// Orca 1.4.329 keeps that relation in the active profile, not in bot.json
+// (skillProjects grants skill discovery only). Return only repository IDs.
+async function botProjects(folderId, locale) {
+  let db;
+  try {
+    let root = process.env.ORCA_USER_DATA_PATH;
+    if (!root) {
+      const plugins = dirname(dirname(pluginIdentity(locale).root));
+      if (basename(plugins) !== "plugins") return null;
+      root = dirname(plugins);
+    }
+    const { activeProfileId } = JSON.parse(readFileSync(join(root, "orca-profile-index.json"), "utf8"));
+    if (typeof activeProfileId !== "string" || !/^[\w-]+$/.test(activeProfileId)) return null;
+    const { DatabaseSync } = await import("node:sqlite");
+    db = new DatabaseSync(join(root, "profiles", activeProfileId, "profile-state.db"), { readOnly: true });
+    const bot = db.prepare(`
+      SELECT b.value ->> 'projectId' AS projectId
+      FROM profile_state_documents d, json_each(d.payload) b
+      WHERE d.domain = 'bots' AND b.value ->> 'folderWorkspaceId' = ?
+    `).get(folderId);
+    if (!bot) return null;
+    if (!bot.projectId) return [];
+    const repos = db.prepare(`
+      WITH project AS (
+        SELECT p.value AS data FROM profile_state_documents d, json_each(d.payload) p
+        WHERE d.domain = 'projects' AND p.value ->> 'id' = $project
+      )
+      SELECT source.value AS id FROM project, json_each(data, '$.sourceRepoIds') source
+      UNION SELECT member.value ->> 'repoId' FROM project, json_each(data, '$.members') member
+      UNION SELECT setup.value ->> 'repoId' FROM profile_state_documents d, json_each(d.payload) setup
+        WHERE d.domain = 'projectHostSetups' AND setup.value ->> 'projectId' = $project
+    `).all({ $project: bot.projectId });
+    return repos.filter(r => typeof r.id === "string" && r.id).map(r => digest(["project", r.id]));
+  } catch {
+    // A missing or incompatible profile must not break ordinary folder filtering.
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+const projectKeyOf = id => digest(["project", id]);
+const runKeyOf = row => digest([row.id, row.created]);
+
+// Directory and focus must be available even before the first Run or storage write.
+async function projectDirectory(api, locale) {
+  const names = new Map(), paths = new Map(), identities = new Map();
+  const add = (id, name, path) => {
+    if (!id) return;
+    const key = projectKeyOf(id);
+    if (!names.has(key)) names.set(key, name || (path && basename(path)) || id);
+    if (path && isAbsolute(path)) {
+      const prior = paths.get(path);
+      paths.set(path, prior === undefined || prior === key ? key : null);
+    }
+  };
+  const call = async method => {
+    try { return await api.host.call(method, {}); }
+    catch { return null; } // Older hosts may lack an individual directory API.
+  };
+  if (!api.host?.call) return { names, paths, current: null };
+  const [context, projects, spaces] = await Promise.all([
+    call("workspace.readContext"), call("project.list"), call("workspace.list"),
+  ]);
+  for (const p of projects?.projects ?? []) add(p.id, p.name, p.path);
+  for (const w of spaces?.workspaces ?? []) {
+    const folder = w.id.startsWith("folder:");
+    const repo = w.projectId || (folder && w.id);
+    add(repo, w.project || (w.kind === "folder" && w.name), w.path);
+    if (repo && w.path && !folder) identities.set(w.id, repo + "::" + w.path);
+  }
+  let id = context?.workspaceId;
+  if (id?.startsWith("identity:")) {
+    const identity = id;
+    id = identities.get(identity);
+    if (!id) {
+      const result = await orca(locale, "worktree", "show", "--worktree", identity).catch(() => null);
+      id = result?.worktree?.id;
+    }
+  } else if (id?.startsWith("id:")) id = id.slice(3);
+  // `worktree show active` resolves the caller's cwd, not the selected sidebar.
+  if (!id || !spaces?.workspaces || spaces.truncated || projects?.truncated) {
+    const page = await orca(locale, "worktree", "ps").catch(() => null);
+    const active = [];
+    for (const w of page?.worktrees ?? []) {
+      const folder = w.worktreeId.startsWith("folder:");
+      add(folder ? w.worktreeId : w.repoId, folder ? w.displayName : w.repo, w.path);
+      if (w.isActive) active.push(w.worktreeId);
+    }
+    if (!id && !page?.truncated && active.length === 1) id = active[0];
+  }
+  if (!projects?.projects || projects.truncated) {
+    const result = await orca(locale, "repo", "list").catch(() => null);
+    for (const repo of result?.repos ?? []) add(repo.id, repo.displayName, repo.path);
+  }
+  if (!id) return { names, paths, current: null };
+  const [workspace, project] = workspaceKeys(id);
+  const linked = id.startsWith("folder:") ? await botProjects(id.slice(7), locale) : null;
+  return { names, paths, current: { workspace, project, linked } };
+}
+
+function affiliations(api) {
+  const key = "affiliations:v1", overrideKey = "project-overrides:v1";
+  let index, dirty = false, saving = Promise.resolve();
+  async function observe(rows) {
+    if (!rows.length) return;
+    if (!index) {
+      try { index = new Map(await api.storage?.get?.(key)); }
+      catch { return; } // Never overwrite an unreadable history.
+    }
+    for (const row of rows) {
+      const run = runKeyOf(row), known = new Set(index.get(run));
+      for (const member of row.attention.members) {
+        if (member.workspace) for (const value of workspaceKeys(member.workspace)) known.add(value);
+      }
+      const evidence = row.attention.projectEvidence;
+      for (const project of evidence.projects) known.add(projectKeyOf(project));
+      if (known.size > (index.get(run)?.length ?? 0)) {
+        index.set(run, [...known]);
+        dirty = true;
+      }
+    }
+    if (dirty && api.storage?.get) {
+      try {
+        await api.storage.set(key, [...index]);
+        dirty = false;
+      } catch { /* Keep session associations when storage is full. */ }
+    }
+  }
+  const failure = locale => Error(locale === "zh-CN" ? "无法核实项目关联，请检查插件存储后刷新。" :
+    "Could not verify project associations. Check plugin storage and refresh.");
+  async function overrides(locale) {
+    try { return new Map(await api.storage?.get?.(overrideKey)); }
+    catch { throw failure(locale); }
+  }
+  function associate(row, projectKey, locale) {
+    // Serialize the shared preference independently of archiving and patrol.
+    const operation = saving.then(async () => {
+      const run = runKeyOf(row), values = await overrides(locale);
+      if (projectKey === null) values.delete(run);
+      else values.set(run, projectKey);
+      try {
+        if (values.size) await api.storage.set(overrideKey, [...values]);
+        else await api.storage.delete(overrideKey);
+      } catch { throw failure(locale); }
+      if (((await overrides(locale)).get(run) ?? null) !== projectKey) throw failure(locale);
+      return { id: row.id, projectKey };
+    });
+    saving = operation.catch(() => {});
+    return operation;
+  }
+  async function match(rows, { names, paths, current }, locale) {
+    const manual = await overrides(locale);
+    const defaultScope = !current ? "all" : !current.linked ? "project" : current.linked.length ? "linked" : "workspace";
+    for (const row of rows) {
+      const run = runKeyOf(row);
+      const known = new Set(index?.get(run));
+      // A later conflicting registration can invalidate a historical inference.
+      // Recompute it from the current evidence rather than persisting it as live.
+      const evidence = row.projectEvidence;
+      for (const id of evidence.workspaces) for (const value of workspaceKeys(id)) known.add(value);
+      for (const path of evidence.paths) {
+        const key = paths.get(path);
+        if (key) known.add(key);
+      }
+      delete row.projectEvidence;
+      row.manualProject = manual.get(run) ?? null;
+      const projects = row.manualProject ? new Set([row.manualProject]) : known;
+      row.projects = [];
+      for (const key of projects) if (names.has(key)) row.projects.push({ key, name: names.get(key) });
+      if (!current) continue;
+      const { workspace, project, linked } = current;
+      row.affinity = !row.manualProject && known.has(workspace) ? "workspace" : projects.has(project) ? "project" : "other";
+      if (linked) row.linkedProject = linked.some(key => projects.has(key));
+    }
+    return { rows, projects: Array.from(names, ([key, name]) => ({ key, name })), defaultScope };
+  }
+  return { observe, associate, match };
+}
 export default function activate(api) {
   deactivate();
   const archive = archives(api.storage);
+  const associations = affiliations(api);
   const boards = new Map();
   const maps = new Map();
   const monitor = alertMonitor(api);
@@ -638,7 +827,10 @@ export default function activate(api) {
       : scan.promise.catch(() => {}).then(() => directory(locale));
     const samples = [];
     const promise = boards.get(locale).list({ attention: true, inspect: sample => samples.push(sample) })
-      .then(rows => rows.map(alertRow))
+      .then(async rows => {
+        await associations.observe(rows);
+        return rows.map(row => ({ ...alertRow(row), projectEvidence: row.attention.projectEvidence }));
+      })
       .then(async rows => {
         await monitor.publish(rows, locale);
         return { rows, samples };
@@ -663,6 +855,8 @@ export default function activate(api) {
     action,
     id,
     archived,
+    created,
+    projectKey,
     enabled,
     body,
     target,
@@ -699,7 +893,16 @@ export default function activate(api) {
       await api.storage.set(key, layout);
       return true;
     }
-    if (action === "list") return archive.list((await directory(locale)).rows, locale);
+    if (action === "list" || action === "associate") {
+      const [snapshot, catalog] = await Promise.all([directory(locale), projectDirectory(api, locale)]);
+      if (action === "associate") {
+        const row = snapshot.rows.find(r => r.id === id && r.created === created);
+        if (!row) throw Error(text.notFound);
+        if (projectKey !== null && !catalog.names.has(projectKey)) throw Error(text.invalid);
+        return associations.associate(row, projectKey, locale);
+      }
+      return associations.match(await archive.list(snapshot.rows, locale), catalog, locale);
+    }
     if (action === "archive") {
       if (typeof id !== "string" || !/^run[_-][\w-]{1,243}$/.test(id)) throw Error(text.missingRun);
       if (typeof archived !== "boolean") throw Error(text.invalid);

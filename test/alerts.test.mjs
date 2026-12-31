@@ -78,7 +78,7 @@ test("分屏布局仅限当前 Run，限制输入，不开放全局、技能及�
     },
   });
   t.after(deactivate);
-  const rows = await request({ action: "list" });
+  const { rows } = await request({ action: "list" });
   assert.equal(rows.length, 2);
   assert.ok(calls().every(args => ["run-list", "inbox", "list"].includes(args[1])));
   const map = await serve(id, request);
@@ -94,6 +94,6 @@ test("分屏布局仅限当前 Run，限制输入，不开放全局、技能及�
   assert.deepEqual(await request({ action: "layoutGet", id: second }), { layout: [] });
   for (const invalid of [null, [["api", null, 1]], [["api", 0, 1.5]], Array(257).fill(layout[0])])
     assert.equal((await call("layoutSet", invalid)).status, 400);
-  for (const action of ["list", "skillRemove", "gifSave", "archive", "patrol"])
+  for (const action of ["list", "associate", "skillRemove", "gifSave", "archive", "patrol"])
     assert.equal((await call(action)).status, 400);
 });

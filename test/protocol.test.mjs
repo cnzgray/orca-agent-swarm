@@ -5,6 +5,19 @@ import { openBoard } from "../board.mjs";
 
 after(clean);
 
+function evidenceRun(n, objective, build, patch = {}) {
+  const id = "run-" + n;
+  edit(d => {
+    d.runs = d.runs.filter(r => r.id !== id);
+    d.runs.push({
+      id, coordinator_handle: "term_original", objective: "[orca-swarm] " + objective,
+      legacy: 0, created_at: "2026-12-30T11:58:00Z", consumer_generation: 1, ...patch,
+    });
+    d.mail[id] = build(id);
+  });
+  return id;
+}
+
 function setup(n) {
   const id = seed(n);
   const board = openBoard("zh");
@@ -347,4 +360,174 @@ test("跨 Run 预警按写入者已核实的执行区分组，主控可异区，
   const separate = await a.view();
   assert.equal(separate.externalIncomplete, false);
   assert.deepEqual(separate.tasks[0].externalConflicts, []);
+});
+
+test("objective 项目后缀唯一合法时剥离显示，projectEvidence 仅供本地展示", async () => {
+  const id = evidenceRun(970, "第四组 [projects:repo-a,folder:one]", () => []);
+  const board = openBoard("zh");
+  const found = async () => (await board.list({ attention: true })).find(r => r.id === id);
+  let row = await found();
+  assert.equal(row.title, "第四组");
+  assert.deepEqual(row.attention.projectEvidence,
+    { workspaces: [], projects: ["repo-a", "folder:one"], paths: [] });
+  assert.deepEqual((await board.attention(id)).projectEvidence, row.attention.projectEvidence);
+  assert.equal((await board.list()).find(r => r.id === id).title, "第四组");
+  assert.equal((await board.view(id)).title, "第四组");
+  const cases = [
+    ["标题 [projects:repo-a,repo-b,repo-c]", "标题 [projects:repo-a,repo-b,repo-c]", []],
+    ["标题 [projects:bad/id]", "标题 [projects:bad/id]", []],
+    ["标题 [projects:repo-a] 尾巴", "标题 [projects:repo-a] 尾巴", []],
+    ["标题 [projects:repo-a] [projects:repo-b]", "标题 [projects:repo-a] [projects:repo-b]", []],
+    ["标题 [projects:]", "标题 [projects:]", []],
+    ["标题 [projects:repo-a,]", "标题 [projects:repo-a,]", []],
+    ["标题 [projects:repo.v1:2]", "标题", ["repo.v1:2"]],
+  ];
+  for (const [objective, title, projects] of cases) {
+    edit(d => { d.runs.find(r => r.id === id).objective = "[orca-swarm] " + objective; });
+    const current = await found();
+    assert.equal(current.title, title);
+    assert.deepEqual(current.attention.projectEvidence.projects, projects);
+  }
+});
+
+test("完整可信历史仅取主控首次有效登记的 workspace 与简报工作目录", async () => {
+  const w = "repo-a::/work/app";
+  const task = 'agent-swarm:task {"role":"API","stage":"develop","read":[],"write":[],"dependsOn":[]}';
+  const ws = "agent-swarm:workspace " + JSON.stringify({ worktreeId: w });
+  const display = "agent-swarm:display " + JSON.stringify({ title: "标题 cwd=/work/title" });
+  const id = evidenceRun(971, "证据 cwd=/work/objective [projects:proj-x]", run => [
+    mail(run, 1, "term_original", "term_api",
+      task + '\nagent-swarm:workspace {"worktreeId":"other::/ordinary"}\ncwd=/work/ordinary'),
+    mail(run, 2, "term_original", "term_api", [
+      task, ws, display,
+      "请在 cwd=/work/actual 下工作，工作目录：/work/space。",
+      "工作目录：/srv/data，忽略 notcwd=/no 与 cwd=relative/path 和 cwd=/work/../escape。",
+      "重复 cwd=/work/actual",
+    ].join("\n"), "api"),
+    mail(run, 3, "term_original", "term_review",
+      [task, 'agent-swarm:workspace {"worktreeId":"second::/elsewhere"}', "cwd=/work/second"].join("\n"),
+      "review"),
+    mail(run, 4, "term_api", "term_review",
+      [task, ws, "cwd=/work/untrusted"].join("\n"), "review"),
+  ]);
+  const board = openBoard("zh");
+  const row = (await board.list({ attention: true })).find(r => r.id === id);
+  assert.equal(row.title, "证据 cwd=/work/objective");
+  assert.deepEqual(row.attention.projectEvidence, {
+    workspaces: [w],
+    projects: ["proj-x"],
+    paths: ["/work/actual", "/work/space", "/srv/data"],
+  });
+  assert.ok(!("projectEvidence" in row) && !("paths" in row));
+  assert.ok(row.attention.members.every(m => !("projectEvidence" in m) && !("paths" in m)));
+  const view = await board.view(id);
+  assert.ok(!("projectEvidence" in view) && !("paths" in view));
+  assert.ok(view.members.every(m => !("projectEvidence" in m) && !("paths" in m)));
+  assert.equal(view.members[1].name, "api");
+  assert.equal(view.members[1].address, "term_api");
+  const bare = evidenceRun(972, "无登记", run => [
+    mail(run, 1, "term_original", "term_api", task + "\n" + ws + "\ncwd=/work/ordinary"),
+    mail(run, 2, "term_api", "term_review", task + "\n" + ws + "\ncwd=/work/untrusted", "review"),
+  ]);
+  const empty = (await board.list({ attention: true })).find(r => r.id === bare);
+  assert.deepEqual(empty.attention.projectEvidence, { workspaces: [], projects: [], paths: [] });
+});
+
+test("旧协议纯简报登记可补全路径，不可信登记不参与证据", async () => {
+  const id = evidenceRun(973, "旧协议", run => [
+    mail(run, 1, "term_original", "term_api", "旧协议简报：cwd=/legacy/app\n工作目录：/legacy/data", "api"),
+  ]);
+  const board = openBoard("zh");
+  let row = (await board.list({ attention: true })).find(r => r.id === id);
+  assert.deepEqual(row.attention.projectEvidence,
+    { workspaces: [], projects: [], paths: ["/legacy/app", "/legacy/data"] });
+  const untrusted = evidenceRun(974, "不可信", run => [
+    mail(run, 1, "term_api", "term_review", "cwd=/untrusted", "review"),
+    mail(run, 2, "term_original", "term_api", "cwd=/valid/app", "api"),
+  ]);
+  row = (await board.list({ attention: true })).find(r => r.id === untrusted);
+  assert.deepEqual(row.attention.projectEvidence,
+    { workspaces: [], projects: [], paths: ["/valid/app"] });
+});
+
+test("解绑 Run 仅从无歧义 graphEvidence 主控的首次登记补全", async () => {
+  const w = "repo-d::/work/detached";
+  const task = 'agent-swarm:task {"role":"API","stage":"develop","read":[],"write":[],"dependsOn":[]}';
+  const body = [task, "agent-swarm:workspace " + JSON.stringify({ worktreeId: w }),
+    "cwd=/detached/app"].join("\n");
+  const id = evidenceRun(975, "解绑", run => [
+    mail(run, 1, "term_original", "term_api", body, "api"),
+  ], { coordinator_handle: null, consumer_generation: 2 });
+  const board = openBoard("zh");
+  let row = (await board.list({ attention: true })).find(r => r.id === id);
+  assert.deepEqual(row.attention.projectEvidence,
+    { workspaces: [w], projects: [], paths: ["/detached/app"] });
+  edit(d => d.mail[id].push(mail(id, 2, "term_other", "term_review",
+    body.replace(w, "repo-e::/elsewhere"), "review")));
+  row = (await board.list({ attention: true })).find(r => r.id === id);
+  assert.deepEqual(row.attention.projectEvidence, { workspaces: [], projects: [], paths: [] });
+});
+
+test("就绪核验回执 W 仅在双向确认后进入 projectEvidence", async () => {
+  const id = evidenceRun(976, "就绪", run => {
+    const fields = "W=repo-r::/ready，协调员=term_original，R=" + run;
+    const ready = { ...mail(run, 1, "term_original", "term_source", "就绪核验：" + fields + "，请来源确认"),
+      subject: "Agent Swarm 就绪核验" };
+    const reply = { ...mail(run, 2, "term_source", "run:" + run,
+      "确认 " + fields + "，监督来源 H=term_source"),
+      subject: "Re: Agent Swarm 就绪核验", type: "status", thread_id: ready.id };
+    return [ready, reply];
+  });
+  const board = openBoard("zh");
+  const evidence = async () =>
+    (await board.list({ attention: true })).find(r => r.id === id).attention.projectEvidence;
+  assert.deepEqual((await evidence()).workspaces, ["repo-r::/ready"]);
+  edit(d => { d.mail[id][1].body = d.mail[id][1].body.replace("repo-r::/ready", "repo-r::/other"); });
+  assert.deepEqual((await evidence()).workspaces, []);
+  edit(d => { d.mail[id][1].body = d.mail[id][1].body.replace("repo-r::/other", "repo-r::/ready"); });
+  assert.deepEqual((await evidence()).workspaces, ["repo-r::/ready"]);
+  edit(d => { d.mail[id].splice(1, 1); });
+  assert.deepEqual((await evidence()).workspaces, []);
+});
+
+test("增量缓存保留首次登记证据且与冷启动一致", async () => {
+  const w = "repo-cache::/work/cache";
+  const task = 'agent-swarm:task {"role":"API","stage":"develop","read":[],"write":[],"dependsOn":[]}';
+  const id = evidenceRun(977, "增量 [projects:p-cache]", run => [
+    mail(run, 1, "term_original", "term_api",
+      [task, "agent-swarm:workspace " + JSON.stringify({ worktreeId: w }), "cwd=/cache/app"].join("\n"),
+      "api"),
+    ...Array.from({ length: 200 }, (_, i) =>
+      mail(run, i + 2, "term_api", "run:" + run, "进度")),
+  ]);
+  const board = openBoard("zh");
+  const expected = { workspaces: [w], projects: ["p-cache"], paths: ["/cache/app"] };
+  let row = (await board.list({ attention: true })).find(r => r.id === id);
+  assert.deepEqual(row.attention.projectEvidence, expected);
+  edit(d => d.mail[id].push(mail(id, 202, "term_api", "run:" + id, "进度")));
+  row = (await board.list({ attention: true })).find(r => r.id === id);
+  assert.deepEqual(row.attention.projectEvidence, expected);
+  edit(d => d.mail[id].push(mail(id, 203, "term_original", "term_other",
+    [task, 'agent-swarm:workspace {"worktreeId":"repo-other::/elsewhere"}', "cwd=/other"].join("\n"),
+    "other")));
+  row = (await board.list({ attention: true })).find(r => r.id === id);
+  assert.deepEqual(row.attention.projectEvidence, expected);
+  const cold = (await openBoard("zh").list({ attention: true })).find(r => r.id === id);
+  assert.deepEqual(cold.attention.projectEvidence, expected);
+});
+
+test("不完整历史也返回空 projectEvidence 三数组", async t => {
+  const task = 'agent-swarm:task {"role":"API","stage":"develop","read":[],"write":[],"dependsOn":[]}';
+  const id = evidenceRun(978, "不完整", run => [
+    mail(run, 1, "term_original", "term_api",
+      [task, 'agent-swarm:workspace {"worktreeId":"repo-i::/w"}', "cwd=/incomplete"].join("\n"), "api"),
+  ]);
+  const board = openBoard("zh");
+  edit(d => { d.mailTruncated = true; });
+  t.after(() => edit(d => { delete d.mailTruncated; }));
+  const row = (await board.list({ attention: true })).find(r => r.id === id);
+  assert.equal(row.attention.historyComplete, false);
+  assert.deepEqual(row.attention.projectEvidence, { workspaces: [], projects: [], paths: [] });
+  assert.deepEqual((await board.attention(id)).projectEvidence,
+    { workspaces: [], projects: [], paths: [] });
 });

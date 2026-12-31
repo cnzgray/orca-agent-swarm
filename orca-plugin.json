@@ -26,7 +26,7 @@
   ],
   "engines": { "orca": ">=1.4.327" },
   "execution": "trusted-worker",
-  "capabilities": [{ "kind": "storage:own" }, { "kind": "notifications:show" }],
+  "capabilities": [{ "kind": "storage:own" }, { "kind": "notifications:show" }, { "kind": "workspace:read" }],
   "main": "worker.mjs",
   "contributes": {
     "commands": [{ "id": "openSwarm", "title": "Open Agent Swarm" }],

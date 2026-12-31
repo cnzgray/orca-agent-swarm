@@ -113,6 +113,7 @@
     }
     body:has(#home:not([hidden])) header { margin: 0 0 6px 6px; gap: 2px }
     #home, #directory { display: flex; flex-direction: column; min-height: 0; flex: 1 }
+    #directory.emptyList { flex: 0 0 auto }
     #resultCount { font-size: 12px; font-weight: 500; margin-left: 6px; font-variant-numeric: tabular-nums }
     #alerts { flex: none; margin: 0 4px 8px; font-size: 12px; background: var(--soft); border-radius: var(--radius) }
     #alertCount { cursor: pointer; padding: 6px 9px; font-weight: 600 }
@@ -131,7 +132,7 @@
     #alertItems .row + small { display: block; margin-top: 3px }
     #alertItems .alertRun:hover { text-decoration: underline }
     #filters { display: flex; gap: 6px; margin: 0 4px 6px; font-size: 12px }
-    #filters label, #order {
+    #filters label, #order, #runScope {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -148,7 +149,9 @@
     #query::placeholder { color: var(--quiet) }
     #order { max-width: 48%; cursor: pointer; border-color: transparent; background: transparent }
     #order:hover { background: var(--soft) }
-    #order option { background: var(--bg) }
+    #order option, #runScope option, .associate option { background: var(--bg) }
+    #runScope { margin: 0 4px 6px; min-width: 0; font-size: 12px; cursor: pointer }
+    #runScope:disabled { cursor: default; color: var(--quiet) }
     #groups {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -193,7 +196,14 @@
     #groups button:focus-visible { outline: 2px solid var(--orca-ring, var(--brand)); outline-offset: -2px }
     .runRow .archive:hover { color: var(--fg); background: var(--soft) }
     #archiveHint { margin: 5px 6px; text-wrap: pretty }
-    .runRow { display: flex; align-items: flex-start; gap: 2px; border-radius: var(--radius) }
+    .runRow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 30px;
+      grid-template-areas: "run archive" "associate associate";
+      align-items: start;
+      column-gap: 2px;
+      border-radius: var(--radius);
+    }
     .runRow + .runRow { position: relative }
     .runRow + .runRow::before {
       content: "";
@@ -204,8 +214,29 @@
     }
     .runRow:hover, .runRow:focus-within { background: color-mix(in srgb, var(--fg) 5%, var(--bg)) }
     .runRow button.run:hover { background: transparent; color: var(--fg) }
-    .runRow .archive { margin-top: 5px; width: 30px; height: 30px }
-    .runRow .run { min-width: 0; flex: 1 }
+    .runRow .archive { grid-area: archive; margin-top: 5px; width: 30px; height: 30px }
+    .runRow .associate {
+      grid-area: associate;
+      justify-self: start;
+      margin: 0 0 5px 6px;
+      width: auto;
+      max-width: 86px;
+      min-width: 0;
+      height: 24px;
+      padding: 1px 2px;
+      font-size: 11px;
+      color: var(--quiet);
+      background: transparent;
+      border-color: transparent;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .runRow .associate:hover, .runRow .associate:focus-visible {
+      color: var(--fg);
+      background: var(--soft);
+    }
+    .runRow .associate[aria-busy=true] { opacity: .5 }
+    .runRow .run { grid-area: run; min-width: 0 }
     .archive { display: grid; place-items: center; padding: 7px; outline-offset: -2px }
     .archive[aria-disabled=true] { opacity: .5; cursor: wait }
     #results { overflow: auto; min-height: 0; overflow-anchor: none }
@@ -240,6 +271,7 @@
     }
     .runMeta { display: flex; align-items: baseline; gap: 2px 8px; flex-wrap: wrap }
     .runMeta .warn { font-weight: 600 }
+    .runProject { color: var(--quiet); overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
     .run time { font-size: 11px }
     .dates time:last-child { color: color-mix(in srgb, var(--quiet) 70%, var(--fg)) }
     .dates { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 1px }
@@ -845,6 +877,14 @@
   <div id="actionError" class="error" role="status"></div>
   <main id="home">
     <div id="directory" hidden>
+      <select id="runScope" data-label="runScope">
+        <option value="project" data-i18n="currentProject"></option>
+        <option value="linked" data-i18n="linkedProjects" hidden></option>
+        <option value="workspace" data-i18n="currentWorkspace"></option>
+        <option value="all" data-i18n="allProjects"></option>
+        <option value="unknown" data-i18n="unknownProject"></option>
+        <optgroup id="projectChoices" hidden></optgroup>
+      </select>
       <details id="alerts" hidden>
         <summary id="alertCount"></summary>
         <div id="alertItems"></div>
@@ -1178,6 +1218,20 @@
       unknownSize: { zh: "成员数未知", en: "Members unknown" },
       listGroup: { zh: "蜂巢分组", en: "Swarm list" },
       current: { zh: "当前", en: "Current" },
+      runScope: { zh: "蜂巢范围", en: "Swarm scope" },
+      currentProject: { zh: "当前项目", en: "Current project" },
+      linkedProjects: { zh: "关联项目", en: "Linked projects" },
+      currentWorkspace: { zh: "当前工作区", en: "Current workspace" },
+      allProjects: { zh: "全部项目", en: "All projects" },
+      chooseProject: { zh: "按项目筛选", en: "Filter by project" },
+      projectLabel: { zh: "项目：{n}", en: "Project: {n}" },
+      unknownProject: { zh: "归属未知", en: "Unknown project" },
+      associateProject: { zh: "关联项目", en: "Associate project" },
+      associateHint: { zh: "手动指定所属项目；选择自动可恢复自动归属。", en: "Choose a project manually. Choose Automatic to restore automatic attribution." },
+      autoAssociate: { zh: "自动归属", en: "Automatic" },
+      restoreAuto: { zh: "恢复自动", en: "Restore auto" },
+      associateError: { zh: "未确认项目归属，请刷新核对。", en: "Project association unconfirmed. Refresh to check." },
+      outsideScope: { zh: "此范围内没有蜂巢。切换到「全部项目」可查看其他项目和归属未知的蜂巢。", en: "No swarms in this scope. Choose All projects to include other projects and unassigned swarms." },
       archived: { zh: "已归档", en: "Archived" },
       archive: { zh: "归档", en: "Archive" },
       restore: { zh: "恢复", en: "Restore" },
@@ -1756,26 +1810,39 @@
         return refresh();
       }
     }
-    let directoryRows = [], searchText = "", composing = false, returnRow;
+    let directory = { rows: [], projects: [], defaultScope: "all" };
+    let projectLabels = new Map(), projectOptions = [];
+    let searchText = "", composing = false, returnRow;
     const query = $("query"), order = $("order"), results = $("results");
     let archivedView = false, savingId = "", listVersion = 0;
+    const runScope = $("runScope");
+    let defaultScope, selectedScope, scopedRows = [];
+    runScope.onchange = () => {
+      selectedScope = runScope.value;
+      results.scrollTop = 0;
+      home(directory);
+    };
     for (const group of [$("current"), $("archived")]) {
       group.onclick = () => {
         archivedView = group === $("archived");
         results.scrollTop = 0;
-        home(directoryRows);
+        home(directory);
       };
     }
-    function updateArchiveButtons() {
+    function updateRowButtons() {
       for (const control of results.querySelectorAll(".archive")) {
         control.setAttribute("aria-disabled", String(!!savingId));
         control.setAttribute("aria-busy", String(control.dataset.archive === savingId));
+      }
+      for (const control of results.querySelectorAll(".associate")) {
+        control.setAttribute("aria-disabled", String(!!savingId));
+        control.setAttribute("aria-busy", String(control.dataset.associate === savingId));
       }
     }
     async function setArchived(runId, archived) {
       if (savingId || split || id || guide) return;
       savingId = runId;
-      updateArchiveButtons();
+      updateRowButtons();
       try {
         const reply = await rpc("archive", { id: runId, archived });
         if (reply?.id !== runId || reply.archived !== archived) throw Error(t("archiveError"));
@@ -1783,12 +1850,65 @@
         if (!id && !guide) {
           listVersion++;
           previous = "";
-          home(directoryRows.map(r => r.id === runId ? { ...r, archived } : r));
+          home({ ...directory, rows: directory.rows.map(r => r.id === runId ? { ...r, archived } : r) });
         }
       } finally {
         savingId = "";
-        updateArchiveButtons();
+        updateRowButtons();
       }
+    }
+    async function setAssociated(row, control, projectKey) {
+      savingId = row.id;
+      updateRowButtons();
+      try {
+        const reply = await rpc("associate", { id: row.id, created: row.created, projectKey });
+        if (reply?.id !== row.id || reply.projectKey !== projectKey) throw Error(t("associateError"));
+        if (!id && !guide) {
+          listVersion++;
+          previous = "";
+          if (loading === epoch) queuedRefresh = epoch;
+          else await refresh();
+        }
+      } catch (e) {
+        if (control.isConnected) control.value = row.manualProject ?? "";
+        throw e;
+      } finally {
+        savingId = "";
+        updateRowButtons();
+      }
+    }
+    function associateControl(r) {
+      const manual = typeof r.manualProject === "string" ? r.manualProject : null;
+      const label = manual === null ? t("autoAssociate")
+        : projectLabels.get(manual) || r.projects?.find(p => p.key === manual)?.name || manual.slice(0, 6);
+      const select = el("select", undefined, "associate");
+      select.dataset.associate = r.id;
+      select.title = t("associateHint");
+      select.setAttribute("aria-label", t("associateProject") + " " + r.title + " · " + r.id);
+      select.setAttribute("aria-description", t("associateHint"));
+      select.append(new Option(label, manual ?? ""));
+      let filled = false;
+      const fill = () => {
+        if (filled) return;
+        filled = true;
+        const value = select.value;
+        const auto = new Option(manual === null ? t("autoAssociate") : t("restoreAuto"), "");
+        const choices = projectOptions.map(({ key, label }) => new Option(label, key));
+        if (manual !== null && !projectOptions.some(option => option.key === manual))
+          choices.push(new Option(projectLabels.get(manual) || manual.slice(0, 6), manual));
+        select.replaceChildren(auto, ...choices);
+        select.value = value;
+      };
+      for (const event of ["focus", "pointerdown", "mousedown"]) select.addEventListener(event, fill);
+      select.onchange = () => {
+        const projectKey = select.value || null;
+        if (savingId || split || id || guide) {
+          select.value = manual ?? "";
+          return;
+        }
+        guard(() => setAssociated(r, select, projectKey));
+      };
+      return select;
     }
     function archiveButton(r) {
       const restore = !!r.archived;
@@ -1805,7 +1925,7 @@
       if (composing) return;
       searchText = query.value.trim().toLowerCase();
       results.scrollTop = 0;
-      home(directoryRows);
+      home(directory);
     }
     query.addEventListener("compositionstart", () => { composing = true; });
     query.addEventListener("compositionend", () => { composing = false; filterRows(); });
@@ -1851,7 +1971,7 @@
         ...(r.coordinatorUnbound || r.members?.[0]?.presence === "unbound" ? [t(readOnly ? "unboundReadOnly" : "coordinatorUnbound")] : []),
       ].join(" · ");
     }
-    $("alerts").ontoggle = () => renderAlerts(directoryRows);
+    $("alerts").ontoggle = () => renderAlerts(scopedRows);
     function renderAlerts(runs) {
       const root = $("alertItems");
       const items = runs.flatMap(run => (run.alerts || []).map(item => ({run, item})));
@@ -1895,17 +2015,63 @@
       if (!items.length) fragment.append(el("small", t("alertClear")));
       root.replaceChildren(fragment);
     }
-    function home(runs) {
-      renderAlerts(runs);
-      directoryRows = runs;
-      const empty = !runs.length && !query.value && document.activeElement !== query &&
-        document.activeElement !== order;
+    function setProjectOptions(projects) {
+      const names = new Map(), duplicates = new Set(), seen = new Set();
+      for (const project of projects ?? []) {
+        const { key, name } = project ?? {};
+        if (typeof key !== "string" || typeof name !== "string" || names.has(key)) continue;
+        if (seen.has(name)) duplicates.add(name);
+        seen.add(name);
+        names.set(key, name);
+      }
+      for (const [key, name] of names) if (duplicates.has(name)) names.set(key, name + " · " + key.slice(0, 6));
+      projectLabels = names;
+      projectOptions = [...names].map(([key, label]) => ({ key, label }))
+        .sort((a, b) => a.label.localeCompare(b.label, locale, { numeric: true }));
+      const group = $("projectChoices");
+      group.label = t("chooseProject");
+      group.hidden = !projectOptions.length;
+      group.replaceChildren(...projectOptions.map(({ key, label }) => new Option(label, key)));
+    }
+    function home(value) {
+      const runs = value.rows ?? [], projects = value.projects ?? [];
+      directory = value;
+      setProjectOptions(projects);
+      const next = ["project", "linked", "workspace", "all"].includes(value.defaultScope) ? value.defaultScope : "all";
+      if (defaultScope !== next) selectedScope = defaultScope = next;
+      runScope.disabled = false;
+      runScope.querySelector('[value="project"]').hidden = next !== "project";
+      runScope.querySelector('[value="linked"]').hidden = next !== "linked";
+      runScope.querySelector('[value="workspace"]').hidden = next === "all";
+      runScope.querySelector('[value="all"]').hidden = false;
+      runScope.querySelector('[value="unknown"]').hidden = false;
+      const selectedOption = [...runScope.options].find(option => option.value === selectedScope);
+      if (!selectedOption || selectedOption.hidden || selectedOption.closest("optgroup")?.hidden)
+        selectedScope = next;
+      runScope.value = selectedScope;
+      if (!runScope.value) runScope.value = selectedScope = next;
+      const scopeKey = runScope.value;
+      scopedRows = scopeKey === "all" ? runs : runs.filter(r => {
+        if (scopeKey === "linked") return r.linkedProject;
+        if (scopeKey === "workspace") return r.affinity === "workspace";
+        if (scopeKey === "project") return r.affinity === "workspace" || r.affinity === "project";
+        if (scopeKey === "unknown") return !r.projects?.length;
+        return r.projects?.some(p => p.key === scopeKey);
+      });
+      renderAlerts(scopedRows);
+      const noRuns = !runs.length;
       $("welcome").replaceChildren();
-      $("directory").hidden = empty;
-      if (empty) {
+      $("directory").hidden = false;
+      $("directory").classList.toggle("emptyList", noRuns);
+      $("groups").hidden = noRuns;
+      if (noRuns) {
         $("welcome").append($("empty").content.cloneNode(true));
         $("resultCount").textContent = "";
+        $("currentCount").textContent = "0";
+        $("archiveCount").textContent = "0";
+        $("archiveHint").hidden = true;
         results.replaceChildren();
+        $("noMatches").hidden = true;
         if (returnRow) $("help").focus();
         returnRow = null;
         return;
@@ -1926,13 +2092,13 @@
       const fullDate = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "long", hourCycle: "h23" });
       const compare = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
       const size = r => participantCount(r) ?? -1;
-      const scope = runs.filter(r => !!r.archived === archivedView);
+      const scope = scopedRows.filter(r => !!r.archived === archivedView);
       $("current").setAttribute("aria-pressed", String(!archivedView));
       $("archived").setAttribute("aria-pressed", String(archivedView));
-      const archivedCount = archivedView ? scope.length : runs.length - scope.length;
-      $("currentCount").textContent = String(runs.length - archivedCount);
+      const archivedCount = archivedView ? scope.length : scopedRows.length - scope.length;
+      $("currentCount").textContent = String(scopedRows.length - archivedCount);
       $("archiveCount").textContent = String(archivedCount);
-      $("archiveHint").hidden = !archivedView && !!scope.length;
+      $("archiveHint").hidden = !scopedRows.length || (!archivedView && !!scope.length);
       const rows = scope.filter(r => !searchText || r.title.toLowerCase().includes(searchText)
         || r.id.toLowerCase().includes(searchText)).sort((a, b) => {
           let diff = 0;
@@ -1943,11 +2109,15 @@
         });
       $("resultCount").textContent = searchText ? rows.length + " / " + scope.length : "";
       $("noMatches").hidden = rows.length > 0;
-      $("emptyGroup").textContent = t(scope.length ? "noMatches" : archivedView ? "noneArchived" : "allArchived");
+      $("emptyGroup").textContent = t(!scopedRows.length && runs.length ? "outsideScope" :
+        scope.length ? "noMatches" : archivedView ? "noneArchived" : "allArchived");
       $("clearQuery").hidden = !searchText;
-      const activeArchive = document.activeElement.dataset.archive;
-      const focusId = returnRow?.id || activeArchive || document.activeElement.dataset.run;
-      const focusIndex = activeArchive ? [...results.querySelectorAll(".archive")].indexOf(document.activeElement) : -1;
+      const activeElement = document.activeElement;
+      const activeArchive = activeElement?.dataset?.archive;
+      const activeAssociate = activeElement?.dataset?.associate;
+      const focusId = returnRow?.id || activeArchive || activeAssociate || activeElement?.dataset?.run;
+      const focusIndex = activeArchive ? [...results.querySelectorAll(".archive")].indexOf(activeElement) : -1;
+      const associateIndex = activeAssociate ? [...results.querySelectorAll(".associate")].indexOf(activeElement) : -1;
       const top = returnRow?.top ?? results.scrollTop;
       let focusRow;
       const fragment = document.createDocumentFragment();
@@ -1958,7 +2128,8 @@
         }, "run");
         item.dataset.run = r.id;
         const action = archiveButton(r);
-        if (focusId === r.id) focusRow = activeArchive ? action : item;
+        const associate = associateControl(r);
+        if (focusId === r.id) focusRow = activeArchive ? action : activeAssociate ? associate : item;
         item.title = r.title + "\n" + r.id;
         const title = el("span", undefined, "runTitle");
         title.append(el("b", r.title));
@@ -1967,20 +2138,26 @@
         dates.append(runDate("created", r.created, fullDate), runDate("updated", r.last, fullDate));
         const meta = el("span", undefined, "runMeta");
         meta.append(el("small", runCounts(r)));
-        item.append(title, meta, dates);
+        const projects = r.projects?.map(p => projectLabels.get(p.key) || p.name).join(" · ") || t("unknownProject");
+        const label = el("small", t("projectLabel", projects), "runProject");
+        label.title = label.textContent;
+        item.append(title, label, meta, dates);
         const count = r.alerts?.filter(a => a.kind !== "unknown").length;
         if (count) meta.append(el("small", t("runPending", count), "warn"));
         else if (!r.alerts && r.progress?.blocked) meta.append(el("small", t("blocked") + " · " + r.progress.blocked, "warn"));
         if (r.errors?.length) item.append(el("small", r.errors.join(" "), "warn"));
         const row = el("div", undefined, "runRow");
-        row.append(item, action);
+        row.dataset.row = r.id;
+        row.append(item, associate, action);
         fragment.append(row);
       }
       results.replaceChildren(fragment);
-      updateArchiveButtons();
-      if (!focusRow && focusIndex >= 0)
-        focusRow = rows.length ? results.children[Math.min(focusIndex, rows.length - 1)].firstElementChild
+      updateRowButtons();
+      if (!focusRow && (focusIndex >= 0 || associateIndex >= 0)) {
+        const index = focusIndex >= 0 ? focusIndex : associateIndex;
+        focusRow = rows.length ? results.children[Math.min(index, rows.length - 1)].firstElementChild
           : scope.length ? query : $(archivedView ? "current" : "archived");
+      }
       results.scrollTop = top;
       if (focusId) {
         (focusRow || query).focus({ preventScroll: true });
@@ -3748,7 +3925,7 @@
         }
         if (!id) {
           previous = "failed";
-          home(directoryRows.map(row => ({ ...row, alerts: [{kind: "unknown"}] })));
+          home({ ...directory, rows: directory.rows.map(row => ({ ...row, alerts: [{kind: "unknown"}] })) });
         }
         report(split ? t("lost") : e);
       } finally {
@@ -3827,6 +4004,12 @@
     };
     if (!split && window.orca?.plugin) {
       window.orca.on?.("theme", () => guard(syncLocale));
+      window.orca.on?.("workspace.changed", () => {
+        if (guide || id) return;
+        listVersion++;
+        if (loading === epoch) queuedRefresh = epoch;
+        else refresh();
+      });
       guard(() => syncLocale(true));
     } else applyLocale(hostLocale());
     navigate(id);

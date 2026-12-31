@@ -87,6 +87,14 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 
 ## Using the sidebar
 
+**Filter by project.** The scope menu lists Orca projects even when they have no swarms. **All projects** and **Unknown project** remain available. A shared swarm matches any project listed below its title.
+
+**Correct a project's assignment.** Update the companion skill to record project IDs at Run creation. Older swarms use verified registrations, workspaces and historical receipts, not title guesses. Assign a project from the list or restore automatic detection. Manual assignments take precedence in this installation only. They never change native mail, execution workspaces or routing permissions.
+
+**Bot Home.** The default **Linked projects** scope includes every worktree of the linked project's member repositories, excluding repositories used only for shared skills. Choose **Current workspace** for Home alone (the default for unlinked bots), or **All projects** for the global list. Orca 1.4.329 does not expose this association through the plugin API. When a folder has focus, the worker queries the active profile's `profile-state.db` read-only for the Home-to-project and repository mapping. Unavailable or incompatible profiles use ordinary folder filtering.
+
+**Choose a scope.** Grant `workspace:read` to see all worktrees in **Current project** by default. The list follows Orca workspace changes. **Current workspace** matches just that workspace. Folders stand alone. A coordinator or teammate in either project makes a shared swarm visible there. Local association digests retain matches after disconnection. **All projects** includes older swarms without known associations and is used when focus is unavailable. Scope applies to archives and sidebar alerts, not the global status bar, notifications or background checks.
+
 **Find a swarm.** Filter by title or any part of a Run ID. Swarms with identical titles show distinct ID suffixes. Sort by recent activity, newest first, name or **Most participants**. When sorting by participant count, Runs with unknown counts come last. Clearing a search keeps the sort order. Returning from a Run restores your place in the list.
 
 **Read the timestamps.** Both lists show local times for creation (calendar) and last update (clock), even when they match. Hover over either time for seconds and the time zone. **Newest first** sorts by the Run’s original creation time. **Recent activity** sorts by the latest valid timestamp across Run creation, Run updates and all messages the sidebar can read. With no messages or later Run updates, the update time matches creation. If no valid timestamp is available, the update time is unknown. Unknown times sort last.

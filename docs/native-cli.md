@@ -22,6 +22,8 @@ Agent Swarm 的技能调用名为 `agent-swarm`。为兼容已有蜂巢，Run �
 
 首次明确启动且核实没有已有蜂巢、明确要求另建，或独立目标确需隔离时，才由 C 执行 `run-create`，保留目标前缀 `[orca-swarm] `。换阶段或分工时沿用原 Run，优先复用已登记成员。仅为缺口用 `agent launch --worktree "TARGET" --surface terminal` 启动独立终端。TARGET 对 Git 工作树采用 `id:W`，对文件夹工作区保留完整 `folder:…`。参见 [Run 命令实现](https://github.com/stablyai/orca/blob/v1.4.327/src/cli/orchestration/runs/run-handlers.ts)及 `orca skills get orchestration --reference coordinator-loop`。
 
+新 Run 在目标末尾附加 ` [projects:REPO_ID]`，直接跨项目时为 ` [projects:W_ID,S_ID]`，执行项目在前。使用核实过的 `repoId`，独立文件夹使用完整 `folder:…`，不写路径。只用于列表归属，不作为路由授权；不改写旧目标。
+
 普通文件夹中的 OMP 终端按终端身份核验。主控通过终端句柄和工作区匹配 Agent 类型，并与可启动 ID 交叉检查。启动回执取 `result.launch ?? result`，核对工作区、终端句柄和提示投递状态。回执不明时先核对现存终端，防止重复启动。参见[启动回执](https://github.com/stablyai/orca/blob/v1.4.327/src/cli/agents/agent-launch-request.ts)和 [Orca CLI 指南](https://github.com/stablyai/orca/blob/v1.4.327/src/cli/skills/guides/orca-cli.md)。
 
 **v0.5.0 插件的限制。** 旧版面板数据层会比对主控和成员的工作区。主控在线且两端工作区不同时，登记和邮件仍可查看，工作区声明可能出现在简报中，成员可能显示未知，侧栏发信、定位和自动巡检可能受限。若主控不在实时终端列表中，旧版也可能仍将跨区成员显示为在线。不能据此确认执行区或授权。跨 Run 预警按主控所在工作区筛选，可能漏掉同一 W 的其他写入者。写入前，主控应按实际 W 核实所有相关 Run 的活跃写入范围。不要为消除未知状态另起主控或放宽身份校验。

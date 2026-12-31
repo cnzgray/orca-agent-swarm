@@ -22,6 +22,7 @@ try {
       return {};
     }
     if (p.action === "view") return p.id === second.id ? second : view;
+    if (p.action === "list") return { rows: [], projects: [], defaultScope: "all" };
     return [];
   }
   async function decode(page,bytes) {

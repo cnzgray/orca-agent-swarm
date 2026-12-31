@@ -26,7 +26,7 @@ try {
   let fail = true, hold;
   page.on("pageerror", e => errors.push(e.message));
   await page.exposeFunction("panelRequest", async (_, payload) => {
-    if (payload.action === "list") return [];
+    if (payload.action === "list") return { rows: [], projects: [], defaultScope: "all" };
     if (payload.action === "view") return payload.id === a.id ? a : b;
     if (payload.action === "older") {
       if (fail) throw Error("retry history");

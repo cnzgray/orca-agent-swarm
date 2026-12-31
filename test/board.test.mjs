@@ -349,7 +349,7 @@ test("归档按真实 Run 保存，重启与并发恢复不改原生数据，分
   };
   let request = start();
   const flags = async () =>
-    Object.fromEntries((await request({ action: "list" })).map((r) => [r.id, r.archived]));
+    Object.fromEntries((await request({ action: "list" })).rows.map((r) => [r.id, r.archived]));
   const archive = (id, archived) => request({ action: "archive", id, archived });
   const before = calls().length;
   const initial = await flags();

@@ -19,6 +19,9 @@ const names = ["original", "api", "review", "other"];
 const live = data.live ?? {};
 if (live.failure === command) reject("runtime_unavailable");
 const routes = {
+  "worktree show": () => ({ worktree: { id: data.identities?.[opt("--worktree")] } }),
+  "worktree ps": () => ({ worktrees: data.worktrees ?? [], truncated: !!data.truncatedWorktrees }),
+  "repo list": () => ({ repos: data.repos ?? [] }),
   "orchestration run-list": () => {
     const i = Number(opt("--cursor")?.split(":")[1] ?? 0);
     const n = data.pageSize || Number(opt("--limit"));

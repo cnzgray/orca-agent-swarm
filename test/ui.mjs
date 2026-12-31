@@ -458,13 +458,14 @@ try {
   });
   const row = (id, title, size, activity, created) => ({
     id, title, size, count: size * 3, historyComplete: true,
+    projects: [], manualProject: null,
     last: Date.UTC(2026, 10, 10, activity), created: Date.UTC(2026, 10, 9, created),
   });
   const createdAt = Date.UTC(2025, 11, 17, 9, 14, 12), updatedAt = Date.UTC(2026, 0, 3, 6, 28, 47);
   const duplicate = "Offline maps · Navigation and route planning for multilingual city guides";
-  directory = Array.from({ length: 135 }, (_, i) => ({
+  directory = { rows: Array.from({ length: 135 }, (_, i) => ({
     ...row("group-" + i, "Design review " + i, 3, 9, 4), archived: i >= 123,
-  }));
+  })), projects: [], defaultScope: "all" };
   await reload();
   await search.fill("group-120");
   assert.equal(await page.locator("#resultCount").textContent(), "1 / 123");
@@ -492,13 +493,13 @@ try {
     await switchLocale(lang);
     const zh = lang === "zh";
     const name = zh ? "离线地图 · 城市导航、路线规划与多语言搜索体验优化" : duplicate;
-    directory = [
+    directory = { rows: [
       { ...row("run-a0123", name, 5, 9, 4), created:createdAt, last:updatedAt },
       { ...row("run-b0123", name, 3, 11, 3), created:updatedAt, last:updatedAt },
       row("run-design", zh ? "设计系统 · 夜间模式" : "Design system · Dark mode", 4, 13, 8),
       { ...row("run-guide", zh ? "城市指南 · 内容校对" : "City guide · Editorial review", 1, 8, 8),
         count:0, created:createdAt, last:createdAt },
-    ];
+    ], projects: [], defaultScope: "all" };
     await reload();
     await sidebarViews("dates-" + lang);
     const dates = page.locator('[data-run="run-a0123"] time');
@@ -513,9 +514,9 @@ try {
       const rowButton = page.locator('[data-run="run-a0123"]');
       assert.ok((await rowButton.ariaSnapshot()).includes(title));
     }
-    directory[0].created = null;
-    directory[0].last = null;
-    directory[1].created = -1;
+    directory.rows[0].created = null;
+    directory.rows[0].last = null;
+    directory.rows[1].created = -1;
     await reload();
     assert.deepEqual(await dates.locator("span:last-child").allTextContents(), Array(2).fill(zh ? "未知" : "Unknown"));
     assert.equal((await runIds()).at(-1), "run-a0123");
@@ -525,12 +526,15 @@ try {
   }
   await switchLocale("zh");
   const longTitle = "Design review · " + "Offline map rendering and navigation ".repeat(5);
-  directory = [
-    row("run-1", "地图同步", 4, 8, 6),
-    row("demo-a0001", "Release notes", 2, 11, 9),
-    row("demo-b0001", "Release notes", 6, 11, 2),
-    { ...row("demo-archive", longTitle, 20, 9, 11), historyComplete: false },
-  ];
+  directory = {
+    rows: [
+      row("run-1", "地图同步", 4, 8, 6),
+      row("demo-a0001", "Release notes", 2, 11, 9),
+      row("demo-b0001", "Release notes", 6, 11, 2),
+      { ...row("demo-archive", longTitle, 20, 9, 11), historyComplete: false },
+    ],
+    projects: [], defaultScope: "all",
+  };
   await reload();
   assert.deepEqual(await runIds(), ["demo-a0001", "demo-b0001", "demo-archive", "run-1"]);
   assert.deepEqual(await page.locator(".suffix").allTextContents(), ["a0001", "b0001"]);
@@ -551,7 +555,7 @@ try {
   assert.equal(await page.locator(".suffix").innerText(), "a0001");
   await search.fill("ReLeAse");
   await search.evaluate(e => e.setSelectionRange(1, 4));
-  directory[1].count++;
+  directory.rows[1].count++;
   await reload();
   assert.deepEqual(await search.evaluate(e => [e === document.activeElement, e.selectionStart, e.selectionEnd]), [true,1,4]);
   assert.deepEqual(await runIds(), ["demo-b0001", "demo-a0001"]);
@@ -561,7 +565,7 @@ try {
     e.value = "ditu";
     e.dispatchEvent(new InputEvent("input", {isComposing:true}));
   });
-  directory[1].count++;
+  directory.rows[1].count++;
   await reload();
   assert.equal((await runIds()).length, 2);
   await search.evaluate(e => {
@@ -582,7 +586,7 @@ try {
   assert.equal(await sort.inputValue(), "size");
   assert.equal((await runIds()).length, 4);
   await sort.selectOption("recent");
-  directory.push(...Array.from({length: 20}, (_, i) => row("more-" + i, "地图 " + i, 2, 10, 2)));
+  directory.rows.push(...Array.from({length: 20}, (_, i) => row("more-" + i, "地图 " + i, 2, 10, 2)));
   await reload();
   await search.fill("地图");
   const originalRun = page.locator('[data-run="run-1"]');
@@ -598,7 +602,7 @@ try {
   assert.equal(await originalRun.evaluate(e => e === document.activeElement), true);
   await originalRun.click();
   await page.locator("#title").waitFor();
-  directory.shift();
+  directory.rows.shift();
   await page.locator("#back").click();
   await search.waitFor();
   assert.equal(await search.evaluate(e => e === document.activeElement), true);
@@ -1111,7 +1115,7 @@ try {
     await page.locator("#back").click();
     const run = page.locator('[data-run="run-1"]');
     await run.waitFor();
-    assert.equal(await run.locator("small").first().textContent(), counts);
+    assert.equal(await run.locator(".runMeta small").first().textContent(), counts);
     if (zh) {
       await run.click();
       await page.locator("#detailError").getByText(/历史/).waitFor();

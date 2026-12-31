@@ -12,8 +12,9 @@ try {
   activate({ panels: { handle: (_, fn) => { request = fn; } }, storage: { keys: async () => [] } });
   const data = await request({ action: "view", id });
   const { name, address: target, binding } = data.members.find(m => m.name === "review");
+  const listed = await request({ action: "list" });
   const row = {
-    ...(await request({ action: "list" }))[0],
+    ...listed.rows[0],
     archived: true, title: "X".repeat(100), participantCount: 3, size: 1,
     alerts: [
       { name, target, binding, kind: "approval", seq: 3 },
@@ -21,6 +22,7 @@ try {
       { name: "api", kind: "unknown" },
     ],
   };
+  const list = { rows: [row], projects: listed.projects, defaultScope: listed.defaultScope };
   for (const locale of ["en", "zh-CN"]) {
     const page = await browser.newPage({ viewport: { width: 285, height: 600 } });
     page.setDefaultTimeout(4000);
@@ -29,7 +31,7 @@ try {
     const history = { ...data, participantCount: 3, size: 1, coordinatorUnbound: true,
       members: [{ ...data.members[0], binding: null, presence: "unbound" }] };
     await page.exposeFunction("bridge", (_, params) =>
-      params.action === "list" ? [row] : params.action === "view" ? history : request(params));
+      params.action === "list" ? list : params.action === "view" ? history : request(params));
     await page.addInitScript(locale => {
       window.orca = { locale, plugin: { request: window.bridge } };
     }, locale);
@@ -72,7 +74,7 @@ try {
     page.on("pageerror", e => errors.push(e.message));
     let prefs = { enabled: false }, hold, fail = false, stale;
     await page.exposeFunction("bridge", async (_, p) => {
-      if (p.action === "list") return [row];
+      if (p.action === "list") return list;
       if (p.action === "view") {
         const snapshot = { ...view, id:p.id, members:[{...view.members[0],address:"run:" + p.id}, ...view.members.slice(1)], patrol:p.id === id ? prefs : { enabled:false } };
         if (stale) await stale;

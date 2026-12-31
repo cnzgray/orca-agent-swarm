@@ -165,7 +165,20 @@ export function selector(workspace) {
   return workspace.startsWith("folder:") ? workspace : "id:" + workspace;
 }
 const isSwarm = (r) => r && !r.legacy && r.objective?.startsWith(prefix);
-const title = (r) => r.objective.slice(prefix.length);
+const projectIdPattern = /^[A-Za-z0-9._:-]{1,256}$/;
+// A new Run may end its native objective with one unambiguous project suffix.
+// This is display evidence only and never participates in routing or permissions.
+function objective(r) {
+  const raw = r.objective.slice(prefix.length);
+  const suffix = / \[projects:([^\[\]]*)\]$/.exec(raw);
+  if (!suffix || raw.split("[projects:").length !== 2)
+    return { title: raw, projects: [] };
+  const ids = suffix[1].split(",");
+  if (!ids.length || ids.length > 2 || !ids.every(id => projectIdPattern.test(id)))
+    return { title: raw, projects: [] };
+  return { title: raw.slice(0, suffix.index), projects: [...new Set(ids)] };
+}
+const title = (r) => objective(r).title;
 
 function registration(row) {
   if (row.subject !== registrationSubject || row.type !== "handoff" || !terminal(row.to_handle))
@@ -355,8 +368,40 @@ function targetHeader(body) {
   const info = header(body, "agent-swarm:workspace ");
   if (!info || info.keys.length !== 1 || workspaceLine.test(info.rest)) return;
   const id = info.data.worktreeId;
-  if (validLabel(id, 8192) && id.trim() === id && !id.startsWith("id:"))
+  if (validWorkspaceId(id))
     return { id, rest: info.rest };
+}
+function validWorkspaceId(value) {
+  return validLabel(value, 8192) && value.trim() === value && !value.startsWith("id:");
+}
+const cwdPattern =
+  /(?<![A-Za-z0-9_-])(?:cwd\s*=\s*|工作目录\s*[：:]\s*)(\/[^\s"'`<>|，,；;。、()（）\[\]【】{}]+)/giu;
+function absolutePath(value) {
+  if (typeof value !== "string" || value.length < 2 || value.length > 256) return;
+  if (!value.startsWith("/") || value.startsWith("//")) return;
+  if (/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\\]/u.test(value)) return;
+  if (value.split("/").some(part => part === "..")) return;
+  return value;
+}
+// Extract display evidence only from the brief of a registration. Protocol
+// headers and titles stay out of the working-directory scan.
+function registrationFacts(body, owner) {
+  if (typeof body !== "string") return;
+  // The first registration cannot depend on an earlier round in this Run.
+  const empty = new Map();
+  const task = assignment(body, owner, empty, empty);
+  if (!task) return;
+  const target = task.role ? targetHeader(task.body) : undefined;
+  if (!target && workspaceLine.test(task.body)) return;
+  const rest = taskDisplay(target?.rest ?? task.body).body;
+  const brief = rest.split(/\r?\n/).filter(line => !/^\s*agent-swarm:/.test(line)).join("\n");
+  const paths = [];
+  for (const match of brief.matchAll(cwdPattern)) {
+    if (match[1].split("/").includes("..")) continue;
+    const value = absolutePath(match[1].replace(/[.,;:!?]+$/, ""));
+    if (value && !paths.includes(value)) paths.push(value);
+  }
+  return { workspaces: target ? [target.id] : [], paths };
 }
 
 // Only the coordinator's exact envelope is stateful. Invalid envelopes
@@ -728,6 +773,49 @@ function graphEvidence(r, rows, prior) {
   return { senders, byAddress, byName };
 }
 
+// Complete, unambiguous coordinator identity. A detached Run recovers its
+// former coordinator from the unique registration sender only.
+function authoritativeCoordinator(members, graph, isDetached) {
+  if (isDetached) {
+    if (!graph || graph.senders.size !== 1) return null;
+    for (const value of graph.byAddress.values()) if (value === null) return null;
+    for (const value of graph.byName.values()) if (value === null) return null;
+    return [...graph.senders][0];
+  }
+  const lead = members[0];
+  return lead?.handle && !lead.ambiguousRegistration ? lead.handle : null;
+}
+
+// Keep the first valid coordinator registration's display evidence. It is
+// cached incrementally, but never enters roster(), routing or permissions.
+function projectEvidence(r, rows, prior, coordinator, isDetached) {
+  if (!coordinator)
+    return { handle: null, detached: !!isDetached, captured: false, workspaces: [], paths: [] };
+  const same = prior?.handle === coordinator && prior?.detached === !!isDetached;
+  let captured = same && prior.captured === true;
+  let workspaces = same ? [...prior.workspaces] : [];
+  let paths = same ? [...prior.paths] : [];
+  if (!captured) {
+    const address = "run:" + r.id;
+    for (const row of rows) {
+      if (row.from_handle !== coordinator && (isDetached || row.from_handle !== address)) continue;
+      if (!terminal(row.to_handle) || row.to_handle === row.from_handle) continue;
+      if (row.type !== "handoff" || row.subject !== registrationSubject) continue;
+      const name = registration(row);
+      if (!name) continue;
+      if (typeof row.payload === "string" &&
+          row.payload.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length !== 2) continue;
+      const facts = registrationFacts(directive(row)?.body ?? row.body, name);
+      if (!facts) continue;
+      workspaces = facts.workspaces;
+      paths = facts.paths;
+      captured = true;
+      break;
+    }
+  }
+  return { handle: coordinator, detached: !!isDetached, captured, workspaces, paths };
+}
+
 // Compare complete native tokens, including the suffix after a hyphen.
 // A second, conflicting identity makes the handshake ambiguous.
 function handshakeRefs(body, run, lead, source) {
@@ -779,6 +867,7 @@ function chineseHandshake(body, run, lead, source) {
 function supervisorEvidence(r, rows, prior) {
   const pending = new Map(prior?.pending);
   const confirmed = new Map(prior?.confirmed);
+  const workspaces = new Map(prior?.workspaces);
   for (const row of rows) {
     const from = row.from_handle, to = row.to_handle;
     if (typeof row.body !== "string") continue;
@@ -802,9 +891,15 @@ function supervisorEvidence(r, rows, prior) {
       pending.delete(row.thread_id);
       if (!confirmed.has(lead)) confirmed.set(lead, source);
       else if (confirmed.get(lead) !== source) confirmed.set(lead, null);
+      const verified = workspace && validWorkspaceId(workspace) ? workspace : null;
+      const old = workspaces.get(lead);
+      if (!workspaces.has(lead)) workspaces.set(lead, { source, workspace: verified });
+      else if (!old || old.source !== source) workspaces.set(lead, null);
+      else if (verified && old.workspace && verified !== old.workspace) workspaces.set(lead, null);
+      else if (verified && !old.workspace) workspaces.set(lead, { source, workspace: verified });
     }
   }
-  return { pending, confirmed };
+  return { pending, confirmed, workspaces };
 }
 
 // Count native deliveries before resolving display names. A later registration
@@ -1061,6 +1156,11 @@ export function openBoard(locale) {
         );
         const evidence = graphEvidence(r, added, full ? undefined : prior.graphEvidence);
         const supervision = supervisorEvidence(r, added, full ? undefined : prior.supervision);
+        const isDetached = detached(r);
+        const project = projectEvidence(
+          r, added, full ? undefined : prior.projectEvidence,
+          authoritativeCoordinator(members, evidence, isDetached), isDetached,
+        );
         const endpoints = endpointCounts(added, full ? undefined : prior.endpoints, sender);
         const recent = messages.slice(-200);
         const last = messages.at(-1);
@@ -1078,6 +1178,7 @@ export function openBoard(locale) {
             reports, links,
             graphEvidence: evidence,
             supervision,
+            projectEvidence: project,
             endpoints,
             lastMail,
             count,
@@ -1094,6 +1195,7 @@ export function openBoard(locale) {
           reports, links,
           graphEvidence: evidence,
           supervision,
+          projectEvidence: project,
           endpoints,
           hasRelay: directiveIds.size > 0,
           lastMail,
@@ -1125,6 +1227,7 @@ export function openBoard(locale) {
       tasks: [],
       assignments: new Set(),
       reports: new Map(),
+      projectEvidence: { handle: null, detached: false, captured: false, workspaces: [], paths: [] },
       historyComplete: false,
       lastMail,
       count,
@@ -1475,7 +1578,23 @@ export function openBoard(locale) {
     for (const m of members)
       if (m.presence === "offline" && !m.retired)
         items.push({ name: m.name, kind: "offline", seq: null, taskId: null, reason: null });
-    return { members, historyComplete, errors, items };
+    const workspaces = [], paths = [];
+    const projects = [...objective(r).projects];
+    if (historyComplete) {
+      const state = h.projectEvidence;
+      if (state?.handle) {
+        for (const value of state.workspaces ?? [])
+          if (validWorkspaceId(value) && !workspaces.includes(value)) workspaces.push(value);
+        for (const value of state.paths ?? [])
+          if (absolutePath(value) && !paths.includes(value)) paths.push(value);
+        const verified = h.supervision?.workspaces?.get(state.handle);
+        if (verified && verified.source === h.supervision?.confirmed?.get(state.handle) &&
+            verified.workspace && validWorkspaceId(verified.workspace) &&
+            !workspaces.includes(verified.workspace)) workspaces.push(verified.workspace);
+      }
+    }
+    const projectEvidence = { workspaces, projects, paths };
+    return { members, historyComplete, errors, items, projectEvidence };
   }
   return { list, view, post, recipient, older, tasks, attention, remind };
 }
