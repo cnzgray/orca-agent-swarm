@@ -8,7 +8,9 @@
       color-scheme: light dark;
       --bg: var(--orca-background, Canvas);
       --fg: var(--orca-foreground, CanvasText);
-      --quiet: var(--orca-muted-foreground, GrayText);
+      --quiet: color-mix(in srgb, var(--fg) 28%, var(--orca-muted-foreground, GrayText));
+      --soft: color-mix(in srgb, var(--fg) 7%, var(--bg));
+      --mid: color-mix(in srgb, var(--fg) 16%, var(--bg));
       --line: var(--orca-border, color-mix(in srgb, CanvasText 20%, Canvas));
       --card: var(--orca-card, Canvas);
       --brand: var(--orca-primary, CanvasText);
@@ -111,7 +113,23 @@
     }
     body:has(#home:not([hidden])) header { margin: 0 0 6px 6px; gap: 2px }
     #home, #directory { display: flex; flex-direction: column; min-height: 0; flex: 1 }
-    #resultCount { font-size: 11px; font-weight: 400; margin-left: 8px }
+    #resultCount { font-size: 12px; font-weight: 500; margin-left: 6px; font-variant-numeric: tabular-nums }
+    #alerts { flex: none; margin: 0 4px 8px; font-size: 12px; background: var(--soft); border-radius: var(--radius) }
+    #alertCount { cursor: pointer; padding: 6px 9px; font-weight: 600 }
+    #alertItems { max-height: min(32vh, 300px); overflow: auto; overflow-wrap: anywhere }
+    #alertItems > div { padding: 8px 9px; border-top: 1px solid var(--mid) }
+    #alertItems .row { flex-wrap: wrap; gap: 4px }
+    #alertItems .grow { flex-basis: 115px }
+    #alertItems button { font-size: 12px; padding: 3px 5px }
+    #alertItems .alertRun {
+      display: flex; align-items: baseline; gap: 6px; text-align: left; padding: 0 0 4px;
+      color: var(--quiet); background: transparent; border: 0;
+    }
+    .alertRun span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    .alertRun small { flex: none }
+    #alertItems > small { display: block; padding: 0 9px 8px }
+    #alertItems .row + small { display: block; margin-top: 3px }
+    #alertItems .alertRun:hover { text-decoration: underline }
     #filters { display: flex; gap: 6px; margin: 0 4px 6px; font-size: 12px }
     #filters label, #order {
       display: flex;
@@ -128,9 +146,19 @@
     #filters svg { color: var(--quiet); flex: none }
     #query { padding: 0; border: 0; background: none; color: inherit; font: inherit; outline: none }
     #query::placeholder { color: var(--quiet) }
-    #order { max-width: 44%; cursor: pointer }
+    #order { max-width: 48%; cursor: pointer; border-color: transparent; background: transparent }
+    #order:hover { background: var(--soft) }
     #order option { background: var(--bg) }
-    #groups { display: flex; gap: 3px; margin: 0 4px 5px; align-items: center }
+    #groups {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      align-self: flex-start;
+      gap: 2px;
+      margin: 2px 4px 4px;
+      padding: 2px;
+      background: var(--soft);
+      border-radius: calc(var(--radius) + 2px);
+    }
     #groups button, .archive {
       color: var(--quiet);
       background: transparent;
@@ -138,12 +166,33 @@
       font-size: 12px;
       padding: 4px 8px;
     }
-    #groups [aria-pressed=true] {
-      background: color-mix(in srgb, var(--fg) 9%, var(--bg));
-      color: var(--fg);
-      font-weight: 500;
+    #groups button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 0 9px;
+      min-height: 26px;
+      font-weight: 600;
+      white-space: nowrap;
     }
-    #archiveHint { margin: 0 6px 6px; font-size: 11px }
+    #groups .count {
+      min-width: 18px;
+      padding: 0 4px;
+      border-radius: 5px;
+      background: color-mix(in srgb, var(--fg) 7%, transparent);
+      font-size: 11px;
+      line-height: 17px;
+      font-variant-numeric: tabular-nums;
+    }
+    #groups button[aria-pressed=true] {
+      background: light-dark(var(--card), var(--mid));
+      color: var(--fg);
+    }
+    #groups button[aria-pressed=false]:hover { color: var(--fg); background: transparent }
+    #groups button:focus-visible { outline: 2px solid var(--orca-ring, var(--brand)); outline-offset: -2px }
+    .runRow .archive:hover { color: var(--fg); background: var(--soft) }
+    #archiveHint { margin: 5px 6px; text-wrap: pretty }
     .runRow { display: flex; align-items: flex-start; gap: 2px; border-radius: var(--radius) }
     .runRow + .runRow { position: relative }
     .runRow + .runRow::before {
@@ -155,12 +204,13 @@
     }
     .runRow:hover, .runRow:focus-within { background: color-mix(in srgb, var(--fg) 5%, var(--bg)) }
     .runRow button.run:hover { background: transparent; color: var(--fg) }
-    .runRow .archive { margin-top: 4px }
+    .runRow .archive { margin-top: 5px; width: 30px; height: 30px }
     .runRow .run { min-width: 0; flex: 1 }
     .archive { display: grid; place-items: center; padding: 7px; outline-offset: -2px }
     .archive[aria-disabled=true] { opacity: .5; cursor: wait }
     #results { overflow: auto; min-height: 0; overflow-anchor: none }
-    #noMatches { text-align: center; padding: 28px 0 }
+    #noMatches { text-align: center; padding: 32px 12px; text-wrap: balance }
+    #emptyGroup { font-size: 13px }
     #clearQuery { color: var(--fg); background: none; border: none; text-decoration: underline }
     .run {
       display: grid;
@@ -175,11 +225,12 @@
     }
     .runTitle { display: flex; align-items: baseline; gap: 8px }
     .run b {
-      font-weight: 500;
+      font-weight: 600;
       line-height: 20px;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
       overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
     .run .suffix {
       color: var(--quiet);
@@ -187,7 +238,10 @@
       flex: none;
       max-width: 45%;
     }
-    .run small, .run time { font-size: 11px }
+    .runMeta { display: flex; align-items: baseline; gap: 2px 8px; flex-wrap: wrap }
+    .runMeta .warn { font-weight: 600 }
+    .run time { font-size: 11px }
+    .dates time:last-child { color: color-mix(in srgb, var(--quiet) 70%, var(--fg)) }
     .dates { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-top: 1px }
     .dates time {
       display: inline-flex;
@@ -236,16 +290,15 @@
     }
     body:has(#detail:not([hidden])) {
       --pad: clamp(14px, 3vw, 24px);
-      --soft: color-mix(in srgb, var(--fg) 7%, var(--bg));
-      --mid: color-mix(in srgb, var(--fg) 16%, var(--bg));
       height: 100dvh;
       display: flex;
       flex-direction: column;
       padding: 0;
     }
     body:has(#detail:not([hidden])) header {
-      padding: 10px var(--pad) 0;
+      padding: 6px var(--pad) 0;
       margin: 0;
+      gap: 4px;
     }
     .split header { position: absolute; top: 8px; align-self: flex-end; z-index: 1 }
     .split header .grow { display: none }
@@ -289,7 +342,7 @@
     #tabs button[aria-selected=true] {
       background: light-dark(var(--card), var(--mid));
       color: var(--fg);
-      box-shadow: 0 1px 3px #0001;
+      font-weight: 650;
     }
     #detail section, #posts {
       min-height: 0;
@@ -304,35 +357,88 @@
       padding: 6px var(--pad);
     }
     .error { max-height: 20vh; overflow: auto }
-    #run { color: var(--quiet); display: block; margin-top: 16px }
-    #segments { display: flex; gap: 3px; margin: 14px 0 6px }
+    #overview h2 { font-size: 13px; margin: 0 }
+    #overview summary, .profile summary { cursor: pointer; line-height: 28px; font-size: 12px; color: var(--quiet) }
+    #overview summary:hover, .profile summary:hover { color: var(--fg) }
+    #runInfo { margin-top: 16px }
+    #patrol { margin: 8px 0 12px; font-size: 12px }
+    #patrol label { display: flex; gap: 6px; align-items: center; min-height: 28px }
+    #patrolDisable { padding: 3px 8px; font-size: 12px }
+    #patrol input { margin: 0; accent-color: var(--brand) }
+    #patrolNote { margin: 0 0 6px; text-wrap: pretty }
+    #run { display: block; color: var(--quiet); margin-top: 4px }
+    #segments { display: flex; gap: 3px; margin: 8px 0 6px }
+    #segments:empty { display: none }
     #segments i { flex: 1; height: 5px; background: var(--mid); border-radius: 4px }
     #segments .done { background: var(--fg) }
     #segments .blocked { background: var(--warn) }
-    #summary { text-align: end; margin-bottom: 14px }
-    #attention:not(:empty) {
-      border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--bg));
-      border-radius: var(--radius);
-      padding: 6px 11px;
-      margin-bottom: 16px;
-    }
-    #attention h2 { font-size: 13px }
-    #attention > div, .assignment { border-top: 1px solid var(--soft); padding: 9px 0 }
+    #segments .working { background: color-mix(in srgb, var(--brand) 58%, var(--bg)) }
+    #summary { font-size: 12px; font-variant-numeric: tabular-nums }
+    #summary strong { font-weight: 600; color: var(--fg) }
+    #summary.emptyWork { text-align: center; padding: 30px 8px 12px }
+    #summary.emptyWork strong { display: block; font-size: 14px; margin-bottom: 4px }
+    #summary button { margin-top: 12px; min-height: 30px }
+    #progressNote { font-size: 12px; margin: 4px 0 12px }
+    #attention:not(:empty) { padding-inline-start: 10px; border-inline-start: 2px solid var(--warn); margin-bottom: 16px }
+    #attention > div { margin-top: 8px }
     #attention p, .assignment p { margin: 4px 0 0; white-space: pre-wrap }
     #attention button, #older, #olderTasks { font-size: 12px; padding: 3px 7px }
-    .assignment .brief { padding-left: 20px }
-    .assignment small { margin-left: auto }
+    #attention button, #olderTasks { min-height: 28px }
+    #tasks h3 { font-size: 12px; font-weight: 600; margin: 16px 0 0; color: var(--quiet) }
+    .assignment { padding-block: 10px }
+    .assignment + .assignment { border-top: 1px solid var(--soft) }
+    .assignment .row { gap: 4px 7px }
+    .assignment .row small { margin-inline-start: auto; font-size: 12px }
+    .assignment .workInfo { font-size: 12px; margin-top: 6px }
+    .assignment details { font-size: 12px; margin-top: 2px }
+    .assignment .workInfo:empty { display: none }
+    .assignment .workInfo, .assignment .scope { color: var(--quiet) }
+    .assignment .scope span { display: inline-block; max-width: 100%; vertical-align: top }
+    .assignment .scope span + span { margin-inline-start: 8px }
+    #tasks .scopeNotice { font-size: 12px; margin: 10px 0; padding: 6px 9px; background: var(--soft); border-radius: var(--radius) }
+    #tasks .undeclared { color: var(--fg); font-weight: 500 }
+    #tasks .conflict { border-inline-start: 2px solid currentColor; padding-inline-start: 8px; margin-top: 7px }
+    .assignment .evidence { padding: 5px 0 5px 10px; border-inline-start: 2px solid var(--mid) }
+    .assignment .round { margin-top: 8px }
+    .assignment .evidence:not(.round) { padding-top: 2px }
     .superseded { color: var(--quiet) }
-    #mailFilters {
-      display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
-      padding: 9px var(--pad); gap: 5px; border-bottom: 1px solid var(--soft);
+    #mailFilters { padding: 10px var(--pad) 6px }
+    #mailBar { display: flex; align-items: center; gap: 6px }
+    #mailSearch, #mailOptions select {
+      background: var(--soft); color: var(--fg); border: 1px solid transparent; height: 30px;
+      border-radius: var(--radius); padding-inline: 8px; min-width: 0; font: inherit; font-size: 12px;
     }
-    #mailFilters > * {
-      background: var(--card); color: var(--fg); border: 1px solid var(--mid);
-      border-radius: var(--radius); padding: 4px; min-width: 0; font: inherit; font-size: 12px;
+    #mailSearch { flex: 1 }
+    #mailOptions { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; margin-top: 6px }
+    #mailOptions label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px }
+    #mailOptions input { margin: 0; accent-color: var(--brand) }
+    #mailBar button, #mailInfo button, .mailActions button, #mailScope button {
+      border: 0; background: transparent; color: var(--quiet); font-size: 12px;
+      min-height: 28px; padding: 2px 6px; display: inline-flex; align-items: center; gap: 5px;
     }
-    #mailFilters input { padding-inline: 8px }
-    #mailInfo { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 4px }
+    #mailBar button:hover, #mailInfo button:hover, #mailScope button:hover, .mailActions button:hover,
+    #mailToggle[aria-expanded=true], #mailToggle[data-active] { color: var(--fg); background: var(--soft) }
+    #mailScope:not(:empty), #mailInfo {
+      display: flex; justify-content: center; align-items: center; padding-inline: var(--pad);
+      font-size: 12px; gap: 6px; flex-wrap: wrap;
+    }
+    #mailScope:not(:empty) { padding-block: 4px; background: var(--soft) }
+    #posts .mailFocus { box-shadow: inset 2px 0 var(--brand); background: var(--soft); padding-inline: 6px }
+    #posts article { padding-block: 12px 8px; gap: 8px }
+    #posts article + article { border-top: 1px solid var(--soft) }
+    #posts .face { width: 26px; height: 26px; font-size: 12px }
+    #posts .face.lead { color: var(--fg); background: var(--soft); border: 1px solid var(--mid) }
+    #posts b { font-size: 13px; font-weight: 600 }
+    #posts b > span { font-weight: 400; color: var(--quiet) }
+    .mailAddress { font: inherit; border: none; padding: 0 2px; background: transparent; color: inherit;
+      text-decoration: underline dotted; text-underline-offset: 3px; min-height: 24px }
+    .mailFull { display: block; font-size: 12px; color: var(--quiet); user-select: text }
+    #posts .mailMeta { font-size: 12px; color: var(--quiet); margin: 2px 0 6px }
+    #posts .mailMeta time, #posts .mailMeta small { font-size: inherit }
+    #posts .mailBody { font-size: 13px; line-height: 1.65; user-select: text; margin-top: 4px }
+    #posts .mailActions { gap: 4px; margin: 4px 0 0 -6px }
+    #posts .mailActions:empty { display:none }
+    #posts .mailActions .choose { color: var(--fg) }
     .tag { background: var(--soft); border-radius: 4px; padding: 1px 5px; font-size: 11px }
     .tag.blocked, .tag.decision, .tag.approval { color: var(--warn) }
     .mark {
@@ -396,14 +502,20 @@
     #event:not(:empty) { margin: 4px var(--pad); max-height: 15vh; overflow: auto }
     #detail #board, #detail #network { padding: 0 }
     #posts { overflow-anchor: none; padding-block: 4px }
-    #count { margin: 8px 0; text-align: center }
+    #count { text-align: center }
+    #count:empty { display: none }
     #form {
       border-top: 1px solid var(--soft);
       padding: 10px var(--pad) 14px;
       max-height: 46%;
       overflow: auto;
     }
-    #recipient { padding: 4px 7px; font-size: 12px; max-width: 320px }
+    #recipient { padding: 4px 7px; font-size: 12px; max-width: 320px; min-width: 0; flex: 1 }
+    #form[data-readonly] > .row, #form[data-readonly] #recipientNotice,
+    #form[data-readonly] #send, #form[data-readonly] [data-i18n="only"] { display: none }
+    #form[data-readonly] .composer { border: 0; margin: 0; padding: 0; background: transparent }
+    #form[data-readonly] #body { outline: revert; max-height: 72px }
+    #form[data-readonly]:has(.composer[hidden]):has(#postStatus:empty) { display: none }
     #form label { font-size: 12px; color: var(--quiet) }
     .composer {
       display: flex;
@@ -430,35 +542,117 @@
     .member .agent { max-width: 22%; text-align: end }
     .total { display: flex; align-items: center; gap: 4px; min-width: 36px; justify-content: end }
     .member .status { margin-left: 8px; font-size: 11px; color: var(--quiet) }
-    .profile { margin: 0 4px 12px 46px; font-size: 12px }
+    #roster .member { gap: 8px; padding: 10px 6px; border-radius: var(--radius) }
+    #roster .member:hover, #roster .member[aria-expanded=true] { background: var(--soft) }
+    #roster .member::after { content: ""; width: 6px; height: 6px; flex: none; margin-inline: 2px 4px; border: solid var(--quiet); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg) }
+    #roster .member[aria-expanded=true]::after { transform: rotate(45deg) }
+    #roster .member b { font-weight: 600 }
+    #roster .member .status, #roster .member small { font-size: 12px }
+    #roster .total { font-variant-numeric: tabular-nums; font-size: 12px; gap: 6px }
+    #roster .total span { white-space: nowrap }
+    .profile { margin: 8px 6px 16px 44px; font-size: 12px }
+    #who .profile { margin: 0 }
+    .profile code { display: block; margin: 4px 0; color: var(--quiet); overflow-wrap: anywhere }
+    .profile .row { margin-top: 8px }
+    .profile button { min-height: 28px }
     .profile p { margin: 4px 0; white-space: pre-wrap }
     .profile button, #replay { padding: 4px 9px; font-size: 12px }
-    #tools { padding: 12px var(--pad) 0 }
-    #event { text-align: center }
+    #availability[data-unbound] { display: none }
+    #event { text-align: center; color: color-mix(in srgb,var(--fg) 75%,var(--bg)) }
     #graph { flex: 1; min-height: 270px; overflow: auto; display: grid; align-items: center }
     #graph > svg { width: 100%; display: block; margin: auto }
-    #graph g { cursor: pointer }
-    #graph .route { transition: opacity .18s }
+    #network button, #network select { padding: 4px 7px; font-size: 12px }
+    #layoutNotice:not(:empty) { margin: 5px var(--pad) 0 }
+    #playbar {
+      container-type: inline-size;
+      flex: none;
+      margin: 6px var(--pad) 0;
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    #graphBar { display: flex; align-items: center; justify-content: end; gap: 6px }
+    #frameCount, #noEvents { margin-right: auto }
+    #playbar button, #playbar select, #jumpIndex {
+      height: 28px; min-width: 0; padding: 0 7px; white-space: nowrap; border: 0;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      font: inherit; color: var(--fg); background: transparent; border-radius: 6px;
+    }
+    #playbar #replay, #playbar #jumpIndex, #playbar #rate, #playbar #jumpTo { background: var(--soft) }
+    #playbar button:enabled:hover, #playbar button[aria-expanded="true"] { background: var(--mid) }
+    #playbar button:disabled { opacity: .45 }
+    #playbar svg { fill: currentColor }
+    #advanced { padding: 5px 0; border-bottom: 1px solid var(--soft) }
+    #advancedToggle::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1px 1px 0; transform:rotate(45deg) translateY(-2px) }
+    #advancedToggle[aria-expanded=true]::after { transform:rotate(225deg) translate(-2px,-1px) }
+    #advancedToggle.filtered::before, #viewToggle.filtered::before { content:""; width:5px; height:5px; border-radius:50%; background:var(--brand) }
+    #jumpForm, #stepActions, #graphExtras { display:flex; align-items:center; gap:4px; flex-wrap:wrap }
+    #jumpForm label { margin-right:auto }
+    #playbar #jumpIndex { width:55px; padding:0 3px 0 6px }
+    #rate { margin-left:auto; cursor:pointer }
+    #stepActions { margin-top:4px }
+    #playbar #prevFrame, #playbar #nextFrame { padding-inline:4px }
+    #graphExtras { margin-top:5px; border-top:1px solid var(--soft); padding-top:5px }
+    #playbar #gifToggle, #playbar #viewToggle { font-weight:600 }
+    #playbar option { background: var(--card); color: var(--fg) }
+    #gifOptions, #tools { margin-top: 4px }
+    #gifOptions p { margin: 0; text-wrap: pretty }
+    #gifActions { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 6px }
+    #gifActions button, #tools button { padding-inline: 5px; font-weight: 600 }
+    #tools { gap: 4px 12px }
+    #tools small { flex-basis: 100% }
+    #frameCount, #noEvents, #gifOptions .dim, #gifResult, #gifMark {
+      color: color-mix(in srgb, var(--fg) 75%, var(--bg));
+    }
+    #gifResult.warn, #gifMark.warn { color: var(--warn) }
+    #tools label { display: inline-flex; align-items: center; gap: 3px }
+    #tools input { margin: 0; accent-color: var(--brand) }
+    #graph g { cursor: grab; touch-action: none; user-select: none }
+    #graph .route { cursor: pointer; stroke-linecap: round; transition: opacity .15s, stroke-width .15s }
+    #graph .hit:hover + .route, #graph .route:hover, #graph .route:focus-visible { opacity: 1; outline: none; stroke-width: 2.3 }
+    #graph .arrival { animation: arrive .42s ease-out; transform-box: fill-box; transform-origin: center }
+    @keyframes arrive { from { opacity: 0; scale: .55 } }
+    #graph .receiving { animation: receive .75s ease-out }
+    @keyframes receive { from { stroke-width: 8 } }
+    #graph .signal { fill: light-dark(#067a58, #5ee6ba); stroke: var(--bg); stroke-width: 2 }
+    #graph .flight { pointer-events: none; fill: var(--brand); stroke: var(--bg) }
+    #graph .hit { cursor: pointer; stroke: transparent; fill: none; stroke-width: 14 }
+    #graph g.external { cursor: default; touch-action: auto }
+    #graph .external .node { stroke-dasharray: 3 3 }
     @media (prefers-reduced-motion: reduce) {
       #graph .route { transition: none }
+      #graph .arrival, #graph .receiving { animation: none }
+      #graph .flight { display: none }
     }
     #graph text { font: 600 12px var(--orca-font-sans, system-ui, sans-serif); fill: var(--fg) }
     #graph .initial { font-size: 14px; font-weight: bold }
     #graph .lead .initial { fill: var(--bg) }
-    #graph .label { paint-order: stroke; stroke: var(--bg); stroke-width: 3px }
-    #graph g:hover .node, #graph g:focus-visible .node { stroke: var(--brand); stroke-width: 2px }
+    #graph .label { font-weight: 500; paint-order: stroke; stroke: var(--bg); stroke-width: 3px }
+    #graph g:not(.external):hover .node, #graph g:focus-visible .node { stroke: var(--brand); stroke-width: 2px }
     #who:not(:empty), #routes:not(:empty) { margin: 6px var(--pad) 12px }
-    #routes summary { cursor: pointer }
+    #routes summary { cursor: pointer; padding-block: 6px; color: var(--fg); font-weight: 550 }
+    #routes .directions { max-height: min(35vh,300px); overflow: auto; padding: 3px }
+    #routes .direction { display: flex; align-items: center; gap: 4px; margin: 0 }
+    #routes button { border: 0; background: transparent; min-height: 29px }
+    #routes button:hover, #routes button:focus-visible { background: var(--soft) }
+    #routes .pair { flex: 1; min-width: 0; display: flex; align-items: center; text-align: start; gap: 5px }
+    #routes .pair bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+    #routes .weight { margin-inline-start: auto; white-space: nowrap; font-variant-numeric: tabular-nums }
+    #routes .reveal { width: 28px; font-weight: 700 }
+    #routes .reveal::before { content: "…" }
+    #routes .reveal[aria-expanded=true] { background: var(--mid) }
+    #routes .address { padding: 4px 7px; font: 11px/1.6 ui-monospace,monospace; color:var(--fg); user-select:text; overflow-wrap:anywhere }
     .empty {
       display: flex;
       flex-direction: column;
       align-items: center;
       text-align: center;
-      padding-block: clamp(24px, 12vh, 112px) 24px;
+      padding: clamp(32px, 20vh, 170px) 12px 24px;
     }
     .empty svg {
       color: var(--quiet);
-      margin-bottom: 16px;
+      width: 44px;
+      height: 44px;
+      margin-bottom: 12px;
     }
     .empty h2 {
       margin: 0;
@@ -469,8 +663,7 @@
       color: var(--quiet);
       text-wrap: balance;
     }
-    #refresh,
-    #help {
+    #back, #split, #refresh, #help {
       display: grid;
       place-items: center;
       padding: 0;
@@ -480,7 +673,10 @@
       background: transparent;
       color: var(--quiet);
     }
-    #refresh svg, #help svg { width: 16px; height: 16px }
+    header button svg { width: 16px; height: 16px }
+    header button:enabled:hover { color: var(--fg); background: var(--soft) }
+    #back { margin-left: -6px; color: var(--fg) }
+    #split { margin-left: auto }
     @keyframes refresh-spin {
       to { transform: rotate(1turn); }
     }
@@ -489,16 +685,20 @@
         animation: refresh-spin 0.9s linear infinite;
       }
     }
-    #guide h2 {
-      margin: 24px 0 12px;
-    }
+    #guide { max-width: 660px; margin: 0 auto }
+    #guide h2 { margin: 20px 0 10px }
+    #guide h2:first-child { margin-top: 12px }
+    #guide h2:not(:first-child) { border-top: 1px solid var(--mid); padding-top: 16px }
+    #guide button { padding: 5px 9px; font-size: 12px }
+    #guide .example button:not(.primary) { background: var(--bg) }
+    #guide .example button:not(.primary):hover { background: var(--soft) }
+    #guide h3 + p, #guide #sourceHint { color: var(--quiet); font-size: 12px }
     #guide p {
       margin: 6px 0 12px;
     }
     .example {
       padding: 12px;
-      background: var(--card);
-      border: 1px solid var(--line);
+      background: var(--soft);
       border-radius: var(--radius);
     }
     .example .row {
@@ -512,9 +712,6 @@
     #installPrompt {
       user-select: all;
       line-height: 1.65;
-    }
-    #guide .example + details {
-      margin-top: 16px;
     }
     #guide ol {
       padding-left: 1.5em;
@@ -532,14 +729,15 @@
       font-weight: 650;
     }
     #guide details {
-      border-block: 1px solid var(--line);
-      margin-bottom: 14px;
+      border-top: 1px solid var(--mid);
+      margin-top: 12px;
     }
     #guide summary {
       cursor: pointer;
       font-weight: 650;
-      padding: 12px 0;
+      padding: 10px 0;
     }
+    #guide details:not([open]) + details { margin-top: 0 }
     #guide #skillTargets {
       display: grid;
       gap: 8px;
@@ -548,34 +746,43 @@
     #guide .skillTarget {
       display: grid;
       gap: 6px;
-      padding: 12px;
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
+      padding: 10px 0 4px;
+      border-top: 1px solid var(--mid);
     }
-    #guide .skillTarget .row { justify-content: space-between }
+    #guide .skillTarget .row { gap: 5px 8px }
+    #guide .skillTarget code { font-size: 11px; color: var(--quiet) }
+    #guide .skillTarget .skillState { margin-left: auto; color: var(--fg); font-size: 12px }
+    #guide .skillTarget[data-state=conflict] .skillState { color: var(--warn) }
+    #guide .skillTarget .clients { display: flex; flex-wrap: wrap; gap: 2px 12px }
+    #guide .skillTarget .clients:empty { display: none }
+    #guide .skillTarget .row button { padding-block: 4px }
     #guide .skillPath { overflow-wrap: anywhere }
     #guide .skillTarget button { justify-self: start }
+    #guide #skillTargets, #guide .skillTarget { grid-template-columns: minmax(0, 1fr) }
+    #guide .skillTarget, #guide #skillNote { overflow-wrap: anywhere }
+    #guide #skillNote { white-space: pre-line }
+    #guide .skillTarget .row { flex-wrap: wrap }
     #guide #skillNote { margin: 6px 0 0 }
-    @media (max-width: 366px) {
-      body:has(#detail:not([hidden])) header .grow { display: none }
-      #split { margin-left: auto }
-    }
     @media (max-width: 720px) {
-      #bar { flex-direction: column; align-items: stretch; gap: 10px; padding-block: 10px }
+      #bar { flex-direction: column; align-items: stretch; gap: 8px; padding-block: 8px }
       #tabs button { flex: 1; padding: 5px 2px }
       .split #bar { padding-right: var(--pad) }
       .split #bar .grow { margin-right: 42px }
       .split header { top: 2px }
-      #mailFilters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-      #mailFilters input { grid-column: 1 / -1 }
+      #mailOptions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
       .member { gap: 8px }
       .member .status { display: block; margin-left: 0 }
     }
   </style>
   <header>
-    <button id="back" hidden data-i18n="back"></button><div class="grow"><strong id="heading">Swarm</strong><small id="resultCount" role="status"></small></div
-    ><button id="split" hidden data-i18n="split"></button><button id="refresh" data-label="refresh">
+    <button id="back" hidden data-label="back">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+    </button><div class="grow"><strong id="heading">Swarm</strong><small id="resultCount" role="status"></small></div
+    ><button id="split" hidden data-label="split">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M15 4v16M6 12h5m-2.5-2.5L11 12l-2.5 2.5"/>
+      </svg>
+    </button><button id="refresh" data-label="refresh">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 12a9 9 0 1 1-2.64-6.36L20 7.5M20 2.5v5h-5" />
@@ -594,6 +801,10 @@
   <div id="actionError" class="error" role="status"></div>
   <main id="home">
     <div id="directory" hidden>
+      <details id="alerts" hidden>
+        <summary id="alertCount"></summary>
+        <div id="alertItems"></div>
+      </details>
       <div id="filters">
         <label class="grow">
           <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
@@ -609,8 +820,8 @@
         </select>
       </div>
       <div id="groups" role="group" data-label="listGroup">
-        <button id="current" data-i18n="current"></button>
-        <button id="archived"><span data-i18n="archived"></span> <span id="archiveCount"></span></button>
+        <button id="current"><span data-i18n="current"></span> <span class="count" id="currentCount"></span></button>
+        <button id="archived"><span data-i18n="archived"></span> <span class="count" id="archiveCount"></span></button>
       </div>
       <small id="archiveHint" data-i18n="archiveHint" hidden></small>
       <div id="results"></div>
@@ -668,24 +879,28 @@
       <div id="skillTargets"></div>
       <p id="skillNote" class="dim" aria-live="polite"></p>
     </div>
-    <h3 data-i18n="npx"></h3>
-    <p id="sourceHint" aria-live="polite"></p>
-    <div class="example" id="installExample" hidden>
-      <code id="installCommand"></code>
-      <div class="row">
-        <button data-copy="installCommand" data-i18n="copyCommand"></button>
-        <span class="dim" role="status"></span>
+    <details id="npxInstall">
+      <summary data-i18n="npx"></summary>
+      <p id="sourceHint" aria-live="polite"></p>
+      <div class="example" id="installExample" hidden>
+        <code id="installCommand"></code>
+        <div class="row">
+          <button data-copy="installCommand" data-i18n="copyCommand"></button>
+          <span class="dim" role="status"></span>
+        </div>
       </div>
-    </div>
-    <h3 data-i18n="ai"></h3>
-    <p data-i18n="sendPrompt"></p>
-    <div class="example">
-      <div id="installPrompt" data-i18n="prompt"></div>
-      <div class="row">
-        <button data-copy="installPrompt" data-i18n="copyPrompt"></button>
-        <span class="dim" role="status"></span>
+    </details>
+    <details id="aiInstall">
+      <summary data-i18n="ai"></summary>
+      <p data-i18n="sendPrompt"></p>
+      <div class="example">
+        <div id="installPrompt" data-i18n="prompt"></div>
+        <div class="row">
+          <button data-copy="installPrompt" data-i18n="copyPrompt"></button>
+          <span class="dim" role="status"></span>
+        </div>
       </div>
-    </div>
+    </details>
     <details id="setup">
       <summary data-i18n="manual"></summary>
       <p data-i18n="cli"></p>
@@ -701,27 +916,48 @@
     <div id="availability" class="dim" hidden></div>
     <section id="overview" role="tabpanel" tabindex="0">
       <div id="attention"></div>
-      <h2 data-i18n="assignments"></h2>
-      <div class="dim" data-i18n="progressNote"></div>
+      <h2 id="progressHeading" data-i18n="assignments"></h2>
       <div id="segments" aria-hidden="true"></div>
       <div id="summary" class="dim"></div>
+      <div id="progressNote" class="dim" data-i18n="progressNote"></div>
+      <details id="patrol" hidden>
+        <summary id="patrolTitle" aria-live="polite"></summary>
+        <p class="dim" id="patrolNote" data-i18n="patrolNote"></p>
+        <label id="patrolSwitch"><input type="checkbox" id="patrolEnabled" aria-describedby="patrolNote" /><span data-i18n="patrolEnable"></span></label>
+        <button hidden id="patrolDisable" data-i18n="patrolDisable"></button>
+        <div id="patrolError" class="warn" role="status"></div>
+      </details>
       <div id="tasks"></div>
       <button id="olderTasks" hidden data-i18n="olderTasks"></button>
-      <code id="run"></code>
+      <details id="runInfo"><summary>Run ID</summary><code id="run"></code></details>
     </section>
     <section id="board" role="tabpanel" hidden>
       <div id="mailFilters">
-        <input id="mailSearch" type="search" data-label="mailSearch" />
-        <select id="mailMember" data-label="allMembers"></select>
-        <select id="mailTag" data-label="allTags"></select>
+        <div id="mailBar">
+          <input id="mailSearch" type="search" data-label="mailSearch" />
+          <button id="mailToggle" aria-expanded="false" aria-controls="mailOptions">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round">
+              <path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/>
+            </svg><span data-i18n="mailFilters"></span><span id="mailActive" hidden></span>
+          </button>
+          <button id="mailReset" hidden data-i18n="mailReset"></button>
+        </div>
+        <div id="mailOptions" hidden>
+          <select id="mailMember" data-label="allMembers"></select>
+          <select id="mailTag" data-label="allTags"></select>
+          <select id="mailTask" data-label="mailTasks"></select>
+          <label><input id="mailPeers" type="checkbox" /><span data-i18n="mailPeers"></span></label>
+        </div>
       </div>
       <div id="mailInfo"><button id="older" hidden data-i18n="older"></button><span id="count" class="dim" aria-live="polite"></span></div>
+      <div id="mailScope"></div>
       <div class="feed" id="posts" tabindex="0"></div>
       <form id="form">
         <small id="recipientNotice" role="status" hidden></small>
-        <label class="row"><span data-i18n="recipient"></span>
+        <div class="row"><label for="recipient" data-i18n="recipient"></label>
           <select id="recipient" required></select>
-        </label>
+        </div>
+        <small id="mailDraft" hidden data-i18n="mailDraft"></small>
         <div class="composer">
           <textarea id="body" rows="1" data-label="bodyLabel" maxlength="4000" required data-placeholder="placeholder"></textarea>
           <button class="primary" id="send" disabled data-label="send">↑</button>
@@ -734,10 +970,54 @@
       <div id="roster"></div>
     </section>
     <section id="network" role="tabpanel" hidden tabindex="0">
-      <div id="tools" class="row">
-        <small class="grow" data-i18n="range"></small>
-        <button id="replay"></button>
+      <div id="playbar" role="group" data-label="replay">
+        <div id="graphBar">
+          <small hidden id="noEvents" data-i18n="noEvents"></small>
+          <small hidden id="frameCount"></small>
+          <button id="replay"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16"><path/></svg><span></span></button>
+          <button id="advancedToggle" data-i18n="advancedGraph" aria-expanded="false" aria-controls="advanced"></button>
+        </div>
+        <div id="advanced" hidden>
+          <div id="transport">
+            <form id="jumpForm">
+              <label for="jumpIndex" data-i18n="graphEvent"></label>
+              <input id="jumpIndex" type="number" required min="1" step="1" inputmode="numeric">
+              <span id="jumpTotal"></span>
+              <button id="jumpTo" data-i18n="graphJump"></button>
+            </form>
+            <div id="stepActions">
+              <button id="prevFrame" data-i18n="prevFrame"></button>
+              <button id="nextFrame" data-i18n="nextFrame"></button>
+              <button id="goLive"><span></span></button>
+            </div>
+          </div>
+          <div id="graphExtras">
+            <button id="viewToggle" data-i18n="graphView" aria-expanded="false" aria-controls="tools"></button>
+            <button id="gifToggle" data-label="gifOptions" aria-expanded="false" aria-controls="gifOptions">GIF<span id="gifMark" aria-hidden="true"></span></button>
+            <select id="rate" data-label="rate">
+              <option value=".5">½×</option><option value="1">1×</option><option value="2">2×</option>
+              <option value="4">4×</option><option value="5" selected>5×</option>
+              <option value="10">10×</option><option value="20">20×</option>
+            </select>
+          </div>
+          <div id="tools" class="row" hidden>
+            <small data-i18n="range"></small>
+            <label><input id="hideDone" type="checkbox"><span data-i18n="hideDone"></span></label>
+            <label><input id="hideIdle" type="checkbox"><span data-i18n="hideIdle"></span></label>
+            <button id="resetLayout" data-i18n="resetLayout"></button>
+          </div>
+          <div id="gifOptions" hidden>
+            <div id="gifActions">
+              <p id="gifRange"></p>
+              <button id="generateGif"></button>
+              <button hidden id="saveGif" data-i18n="saveGif"></button>
+            </div>
+            <p class="dim" data-i18n="gifPrivacy"></p>
+            <span id="gifResult" role="status"></span>
+          </div>
+        </div>
       </div>
+      <small id="layoutNotice" role="status"></small>
       <div id="legend" hidden><span data-i18n="mailLine"></span><span data-i18n="relayLine"></span></div>
       <div id="event" class="dim" role="status"></div>
       <div id="graph"></div>
@@ -753,12 +1033,20 @@
   <script>
     const $ = (id) => document.getElementById(id);
     const messages = {
+      alertCount: { zh: "全部待处理 · {n}", en: "All pending · {n}" },
+      runPending: { zh: "待处理 · {n}", en: "Pending · {n}" },
+      alertUnknown: { zh: "未知 {n}", en: "Unknown {n}" },
+      alertAnswer: { zh: "待回答", en: "Answer needed" },
+      alertWaiting: { zh: "等待用户 · 原因未知", en: "Waiting for user · reason unknown" },
+      alertNative: { zh: "仅在原会话审批，邮件不能授权。", en: "Approve only in the original session. Mail cannot grant permission." },
+      alertMail: { zh: "查看邮件 #{n}", en: "View mail #{n}" },
+      alertClear: { zh: "所有蜂巢均无待处理事项。", en: "Nothing pending across swarms." },
       windowTitle: { zh: "Agent Swarm · 关系网", en: "Agent Swarm · Mail graph" },
       refresh: { zh: "刷新", en: "Refresh" },
       help: { zh: "帮助", en: "Help" },
       bodyLabel: { zh: "邮件正文", en: "Message body" },
       placeholder: { zh: "输入邮件正文", en: "Write a message" },
-      back: { zh: "‹ 返回", en: "‹ Back" },
+      back: { zh: "返回", en: "Back" },
       emptyTitle: { zh: "还没有蜂巢", en: "No swarms yet" },
       emptyHint: { zh: "在已有会话中启动蜂巢。<br />点右上角的问号查看帮助。", en: "Start a swarm in an existing session.<br />Use the ? at the top right for help." },
       start: { zh: "从当前会话启动蜂巢", en: "Start in this session" },
@@ -771,9 +1059,25 @@
       install: { zh: "安装 Skill", en: "Install the skill" },
       installIntro: { zh: "插件不会自动写入技能目录。可在本页核对目录和版本后点击安装，也可用 npx 或让 AI 代装。", en: "The plugin never writes skill folders automatically. Check the folder and version here to install, or use npx or ask your AI assistant." },
       pluginSkill: { zh: "从当前插件安装", en: "Install from this plugin" },
-      pluginSkillIntro: { zh: "核对目标目录和版本后点击安装或更新。不会覆盖未知或修改过的文件、符号链接或目录。", en: "Check the target folder and version before installing or updating. Unknown or edited files, symlinks and folders are never overwritten." },
+      pluginSkillIntro: { zh: "按配置目录或 PATH 提示客户端，未检测到也可安装。下方版本和安装状态仅指目录内的 Skill，不代表客户端已加载。共享目录的更改影响所有读取它的客户端。确认后才写入，完成后请重新加载技能。", en: "Client hints use config folders or PATH. You can install without a match. Versions and status describe files on disk. Client loading is unverified. Shared changes affect every client reading that folder. Confirm to apply, then reload skills." },
+      skillDetected: { zh: "发现客户端线索", en: "Client found on disk" },
+      skillOmpNative: { zh: "发现同名文件 {n}。OMP 默认优先使用原生副本。此处只管理共享目录，不更改原生副本。", en: "Also found {n}. OMP normally prefers its native copy. Changes here affect only the shared folder." },
+      skillOmpUnknown: { zh: "无法安全检查 {n}，原生副本可能优先。", en: "Could not safely inspect {n}. A native copy may take precedence." },
+      skillOmpCheck: { zh: "OMP 配置可能禁用共享目录。请在目标项目运行 omp skill list --json 核对 agent-swarm 的 filePath。", en: "OMP settings can disable shared skills. Run omp skill list --json in your project and check the filePath for agent-swarm." },
+      skillUnknown: { zh: "未检测到", en: "Not detected" },
+      skillReasonRead: { zh: "无法读取目录，请检查权限", en: "Cannot inspect folder. Check permissions." },
+      skillReasonLinked: { zh: "文件有硬链接", en: "File has hard links" },
+      skillRemove: { zh: "移除", en: "Remove" },
+      skillInstall: { zh: "安装", en: "Install" },
+      skillUpdate: { zh: "更新", en: "Update" },
+      skillAll: { zh: "全部更新（{n}）", en: "Update all ({n})" },
+      skillReview: { zh: "请核对以下操作和目录", en: "Review the changes and folders" },
+      skillImpact: { zh: "共享目录的更改会影响所有使用它的客户端。", en: "Changes affect all clients using this shared folder." },
+      skillConfirm: { zh: "确认{n}", en: "Confirm · {n}" },
+      skillCancel: { zh: "取消", en: "Cancel" },
+      skillRemoved: { zh: "已移除 {n}", en: "Removed {n}" },
+      skillChanged: { zh: "同版本内容有变化", en: "Contents differ at the same version" },
       skillShared: { zh: "共享技能目录", en: "Shared skill folder" },
-      skillClaude: { zh: "Claude Code", en: "Claude Code" },
       skillNotInstalled: { zh: "未安装", en: "Not installed" },
       skillInstalled: { zh: "已安装", en: "Installed" },
       skillConflict: { zh: "未覆盖现有内容", en: "Existing content not overwritten" },
@@ -782,12 +1086,10 @@
       skillReasonUnmanaged: { zh: "不是由当前插件安装", en: "Not installed by this plugin" },
       skillReasonOwner: { zh: "由其他安装实例管理", en: "Managed by another installation" },
       skillReasonEdited: { zh: "文件已修改或被添加", en: "Files edited or added" },
-      skillInstallTo: { zh: "安装到 {n}", en: "Install to {n}" },
-      skillUpdateTo: { zh: "更新 {n}", en: "Update {n}" },
       skillWorking: { zh: "正在处理 {n}…", en: "Working on {n}…" },
       skillInstalledTo: { zh: "已安装到 {n}", en: "Installed to {n}" },
       skillUpdatedTo: { zh: "已更新 {n}", en: "Updated {n}" },
-      skillFailed: { zh: "未能完成技能安装或更新", en: "Could not install or update the skill" },
+      skillFailed: { zh: "未能确认技能更改", en: "Could not confirm the skill change" },
       skillRecheck: { zh: "无法确认 Skill 状态，请重新打开帮助核对。", en: "Could not confirm skill status. Reopen Help to check." },
       npx: { zh: "用 npx 安装", en: "Install with npx" },
       checkingSource: { zh: "正在核对插件包内的 Skill…", en: "Checking the bundled skill…" },
@@ -804,7 +1106,7 @@
       manual: { zh: "手动安装与 CLI 检查", en: "Manual setup and CLI check" },
       cli: { zh: "在目标 Orca 终端中运行 <code>orca --version</code>，确认原生 CLI 可用。", en: "Run <code>orca --version</code> in the target Orca terminal to check the native CLI." },
       manualHelp: { zh: "确认没有同名冲突后，将整个 <code>skills/agent-swarm</code> 目录复制到客户端的技能目录，例如 <code>~/.agents/skills/</code>。也可将 <code>skills/agent-swarm/SKILL.md</code> 的绝对路径提供给当前会话，让它直接读取。", en: "Check for a name conflict before copying the entire <code>skills/agent-swarm</code> folder into your client’s skills directory, such as <code>~/.agents/skills/</code>. You can also give your session the absolute path to <code>skills/agent-swarm/SKILL.md</code>." },
-      split: { zh: "右侧展开 ↗", en: "Open right ↗" },
+      split: { zh: "右侧展开", en: "Open right" },
       range: { zh: "最近 200 封 · 发件人 → 收件人", en: "Last 200 · Sender → recipient" },
       recipient: { zh: "收件人", en: "Recipient" },
       choose: { zh: "请选择成员", en: "Choose a member" },
@@ -820,7 +1122,11 @@
       unknownTime: { zh: "未知", en: "Unknown" },
       newest: { zh: "新建优先", en: "Newest first" },
       byName: { zh: "按名称", en: "Name" },
-      largest: { zh: "成员最多", en: "Most members" },
+      largest: { zh: "参与者最多", en: "Most participants" },
+      participants: { zh: "{n} 位参与者", en: "{n} participants" },
+      oneParticipant: { zh: "1 位参与者", en: "1 participant" },
+      unknownParticipants: { zh: "参与者数量未知", en: "Participants unknown" },
+      unboundReadOnly: { zh: "主控已解绑 · 只读", en: "Unbound · Read only" },
       unknownSize: { zh: "成员数未知", en: "Members unknown" },
       listGroup: { zh: "蜂巢分组", en: "Swarm list" },
       current: { zh: "当前", en: "Current" },
@@ -840,10 +1146,29 @@
       working: { zh: "工作中", en: "Working" },
       waiting: { zh: "等待用户", en: "Waiting for user" },
       blocked: { zh: "受阻", en: "Blocked" },
+      transferred: { zh: "已转交", en: "Transferred" },
+      closureReview: { zh: "受阻 · 待主控核实", en: "Blocked · Review needed" },
+      patrolOff: { zh: "后台巡检 · 关闭", en: "Background checks · Off" },
+      patrolOn: { zh: "后台巡检 · 已开启", en: "Background checks · On" },
+      patrolPaused: { zh: "后台巡检 · 主控绑定已变化，请关闭后重新开启", en: "Checks paused · Coordinator changed. Turn off and re-enable." },
+      patrolArchived: { zh: "后台巡检 · 归档期间暂停", en: "Checks paused while archived" },
+      patrolUnavailable: { zh: "后台巡检 · 无法读取设置", en: "Background checks · Settings unavailable" },
+      patrolSaving: { zh: "后台巡检 · 正在保存…", en: "Background checks · Saving…" },
+      patrolChecking: { zh: "后台巡检 · 正在核对…", en: "Background checks · Checking…" },
+      patrolFailed: { zh: "未确认更改，请核对当前设置。", en: "Change unconfirmed. Check the current setting." },
+      patrolDisable: { zh: "尝试关闭巡检", en: "Try turning checks off" },
+      patrolOffline: { zh: "后台巡检 · 主控不可用，已暂停", en: "Checks paused · Coordinator unavailable" },
+      patrolIncomplete: { zh: "后台巡检 · 历史不完整，已暂停", en: "Checks paused · Incomplete history" },
+      patrolNote: { zh: "关闭侧栏后，Worker 仍会巡检。异常持续 3 分钟无进展时，只向本蜂巢主控发信，可能唤醒 Agent 并消耗额度。每 15 分钟最多一封，仅含固定提醒和任务序号，不附邮件正文，不代为决策。", en: "The worker runs with the sidebar closed. After 3 quiet minutes it may notify only this swarm’s coordinator, wake an agent and use credits. One preset reminder per 15 minutes at most, with task numbers. No mail content or automatic decisions." },
+      patrolEnable: { zh: "允许后台自动提醒主控", en: "Allow automatic coordinator reminders" },
+      closureHint: { zh: "成员本轮已结束，任务仍受阻。请主控核实是否继续、转交或撤回。", en: "The member’s turn ended while this task remains blocked. The coordinator should check whether to resume, transfer or withdraw it." },
       done: { zh: "回合结束", en: "Turn ended" },
       unknown: { zh: "状态未知", en: "Unknown" },
       starting: { zh: "启动中", en: "Starting" },
       offline: { zh: "离线", en: "Offline" },
+      unbound: { zh: "已解绑", en: "Unbound" },
+      coordinatorUnbound: { zh: "主控终端已解绑", en: "Coordinator terminal unbound" },
+      unboundHint: { zh: "主控终端已解绑，仍可查看历史。", en: "Coordinator terminal unbound. History remains available." },
       online: { zh: "在线", en: "Online" },
       offlineHint: { zh: "成员已离线，历史仍可查看。", en: "Member offline. History remains available." },
       unknownHint: { zh: "暂时无法核实会话，请刷新后重试。", en: "Session unverified. Refresh to try again." },
@@ -855,7 +1180,9 @@
       read: { zh: "已读", en: "Read" },
       queued: { zh: "已入队", en: "Queued" },
       you: { zh: "你", en: "You" },
-      outside: { zh: "名单外地址的收发记录（{n}）", en: "Other addresses ({n})" },
+      outside: { zh: "名单外通信（{n}）", en: "External routes ({n})" },
+      fullRoute: { zh: "完整地址", en: "Full addresses" },
+      routeMail: { zh: "查看双方邮件", en: "View conversation" },
       relayed: { zh: "你 · 主控转述", en: "You · Relayed by coordinator" },
       unverified: { zh: "主控声明的摘要，未经身份认证，不计入邮件数。", en: "Coordinator summary. Identity unverified. Excluded from mail counts." },
       linkedMail: { zh: "关联邮件 #{n}", en: "Linked mail #{n}" },
@@ -870,12 +1197,67 @@
       team: { zh: "成员", en: "Members" },
       network: { zh: "关系图", en: "Graph" },
       assignments: { zh: "任务进度", en: "Task progress" },
-      progressNote: { zh: "按派工统计，已被替换的任务不计入进度。", en: "Counts assignments, excluding superseded work." },
+      progressNote: { zh: "仅统计最新一轮，完成含自报，撤回、转交和已替换任务除外。", en: "Latest round only. Done includes self-reports. Withdrawn, transferred and superseded tasks are excluded." },
+      noTaskMail: { zh: "可在看板查看原始邮件。", en: "Open the board to read the original messages." },
+      viewTaskMail: { zh: "查看看板", en: "View board" },
+      workActive: { zh: "未完成", en: "Open" },
+      workPast: { zh: "已结束", en: "Closed" },
+      rosterUnknown: { zh: "收发数未知", en: "Sent and received counts unknown" },
+      rosterHistory: { zh: "历史登记 · 只读", en: "Historical participant · Read-only" },
+      rosterSupervisor: { zh: "监督者 · 只读", en: "Supervisor · Read-only" },
+      rosterAddress: { zh: "未核实地址 · 只读", en: "Unverified address · Read-only" },
+      rosterUser: { zh: "用户 · 只读", en: "User · Read-only" },
+      taskDone: { zh: "完成 {n}", en: "Done {n}" },
+      taskTodo: { zh: "待办", en: "To do" },
+      taskWorking: { zh: "进行中", en: "In progress" },
+      taskWithdrawn: { zh: "已撤回", en: "Withdrawn" },
+      taskAccepted: { zh: "独立验收通过", en: "Independently accepted" },
+      taskDelivered: { zh: "主控已交付", en: "Delivered by coordinator" },
+      stageDevelop: { zh: "开发", en: "Development" },
+      stageReview: { zh: "独立审查", en: "Independent review" },
+      stageFix: { zh: "退回修复", en: "Returned for fixes" },
+      stageRecheck: { zh: "复审", en: "Re-review" },
+      stageTest: { zh: "测试验收", en: "Acceptance testing" },
+      stageDeliver: { zh: "主控交付", en: "Coordinator delivery" },
+      taskRound: { zh: "派工 #{n}", en: "Assignment #{n}" },
+      taskEvidence: { zh: "历次派工与证据 · {n}", en: "History & evidence · {n}" },
+      taskDepends: { zh: "依赖 {n}", en: "Depends on {n}" },
+      taskRetired: { zh: "已交接", en: "Handed over" },
+      retiredHint: { zh: "仅保留历史记录，旧地址已停用。请查看任务中的接替者。", en: "History only. The old address is inactive. See the task for the new owner." },
+      taskHandoff: { zh: "交接自 @{n}", en: "Handed over by @{n}" },
+      taskRole: { zh: "职责 · {n}", en: "Role · {n}" },
+      roleChanges: { zh: "职责记录 · {n}", en: "Role history · {n}" },
+      scopeRead: { zh: "只读", en: "Read" },
+      scopeWrite: { zh: "写入", en: "Write" },
+      scopeNone: { zh: "无", en: "None" },
+      scopeUnknown: { zh: "未声明", en: "Undeclared" },
+      scopeCombined: { zh: "有任务未声明写入范围，跨 Run 核验也不完整。写入前请主控确认。", en: "Write scope unknown for some tasks and cross-Run checks incomplete. Check with the coordinator first." },
+      scopeRisk: { zh: "有任务未声明写入范围，写入前请主控确认。", en: "Write scope unknown for some tasks. Check with the coordinator first." },
+      scopeIncomplete: { zh: "跨 Run 写入范围未能全部核实，请主控在写入前确认。", en: "Some cross-Run write scopes could not be verified. Check with the coordinator before editing." },
+      scopeConflict: { zh: "写入重叠 · {n}。请主控先协调再写，文件未锁定。", en: "Write overlap with {n}. Coordinate with the lead before editing. Files are not locked." },
       attention: { zh: "需要关注 · {n}", en: "Needs attention · {n}" },
       superseded: { zh: "已替换", en: "Superseded" },
       olderTasks: { zh: "查看更多任务", en: "Show more tasks" },
       older: { zh: "加载更早邮件", en: "Load earlier" },
       mailSearch: { zh: "搜索已加载的邮件", en: "Search loaded messages" },
+      mailTasks: { zh: "全部任务", en: "All tasks" },
+      mailTask: { zh: "任务 #{n}", en: "Task #{n}" },
+      mailPeers: { zh: "仅成员间", en: "Peers only" },
+      mailReset: { zh: "清空", en: "Clear" },
+      mailFilters: { zh: "筛选", en: "Filters" },
+      mailDraft: { zh: "草稿 · 只读", en: "Draft · Read only" },
+      mailEmpty: { zh: "还没有邮件。", en: "No messages yet." },
+      mailContext: { zh: "查看上下文", en: "View context" },
+      mailAround: { zh: "邮件 #{n} 前后", en: "Around #{n}" },
+      mailReturn: { zh: "返回结果", en: "Back to results" },
+      mailReply: { zh: "回复 {n}", en: "Reply to {n}" },
+      mailMissing: { zh: "未找到邮件 #{n}，请检查历史范围。", en: "Message #{n} unavailable. Check history coverage." },
+      mailTruncated: { zh: "内容已截断", en: "Content truncated" },
+      mailPartial: { zh: "历史不完整", en: "Incomplete history" },
+      mailStalled: { zh: "暂无更早记录，可重试加载。", en: "Earlier mail unavailable. Retry loading." },
+      mailCollaboration: { zh: "协作", en: "Collaboration" },
+      mailReview: { zh: "审查", en: "Review" },
+      mailFix: { zh: "修复", en: "Fix" },
       allMembers: { zh: "全部成员", en: "All members" },
       allTags: { zh: "全部标签", en: "All tags" },
       assignment: { zh: "派工", en: "Assignment" },
@@ -888,14 +1270,51 @@
       reported: { zh: "已报完成", en: "Reported done" },
       finished: { zh: "{n} 已报完成", en: "{n} reported done" },
       pending: { zh: "待回报", en: "Awaiting report" },
-      noWorkers: { zh: "尚无成员分工", en: "No assignments yet" },
+      noCurrentTasks: { zh: "暂无计入进度的任务", en: "No tasks counted toward progress" },
+      noWorkers: { zh: "暂无任务记录", en: "No tasks recorded" },
       partial: { zh: "历史不完整，无法统计进度", en: "Incomplete history. Progress unavailable." },
       started: { zh: "{n} 开始", en: "Started {n}" },
-      unknownSent: { zh: "发件数未知", en: "Sent count unknown" },
       sentCount: { zh: "发出 {n} 封", en: "{n} sent" },
       received: { zh: "收到 {n} 封", en: "{n} received" },
+      advancedGraph: { zh: "高级", en: "Advanced" },
+      graphEvent: { zh: "事件编号", en: "Event number" },
+      graphJump: { zh: "跳转", en: "Jump" },
+      graphView: { zh: "视图选项", en: "View options" },
+      resetLayout: { zh: "重置布局", en: "Reset layout" },
+      hideDone: { zh: "隐藏已报完成", en: "Hide reported done" },
+      hideIdle: { zh: "隐藏空闲/离线", en: "Hide idle/offline" },
+      layoutError: { zh: "无法读写布局，当前更改仅本页有效。", en: "Layout storage unavailable. Changes apply to this page only." },
+      prevFrame: { zh: "上一步", en: "Previous" },
+      nextFrame: { zh: "下一步", en: "Next" },
+      pauseFrame: { zh: "暂停", en: "Pause" },
+      resumeFrame: { zh: "继续", en: "Resume" },
+      goLive: { zh: "实时", en: "Live" },
+      latestFrame: { zh: "最新", en: "Latest" },
+      toLive: { zh: "回实时", en: "Go live" },
+      toLatest: { zh: "回最新", en: "To latest" },
+      noEvents: { zh: "暂无事件", en: "No events" },
+      graphAddress: { zh: "端点 {n}", en: "Node {n}" },
+      readOnlyNode: { zh: "仅供查看", en: "View only" },
+      gifEmpty: { zh: "当前帧前无双方可见的邮件，转述不参与导出。", en: "No mail between visible nodes through this frame. Relays are excluded." },
+      gifChanged: { zh: "内容已变，请重新生成", en: "Content changed. Generate again." },
+      gifEncodeFail: { zh: "生成失败，请重试", en: "Encoding failed. Try again." },
+      gifRetry: { zh: "重试", en: "Retry" },
+      gifReady: { zh: "已生成", en: "Ready" },
+      rate: { zh: "回放速度", en: "Playback speed" },
+      gifOptions: { zh: "导出 GIF", en: "Export GIF" },
+      generateGif: { zh: "生成 GIF", en: "Generate GIF" },
+      gifSaved: { zh: "已保存", en: "Saved" },
+      gifRequested: { zh: "已请求下载", en: "Download requested" },
+      gifCancelled: { zh: "已取消", en: "Cancelled" },
+      gifPrivacy: { zh: "仅本地生成，含名称、编号和方向，不含正文或转述。", en: "Local only. Names, numbers and directions, no bodies or relays." },
+      gifRange: { zh: "{n} 封", en: "{n} messages" },
+      gifSingle: { zh: "1 封", en: "1 message" },
+      gifLimit: { zh: "截至此帧最近 20 封双方可见的邮件", en: "Up to 20 messages between visible nodes through this frame" },
+      saveGif: { zh: "保存 GIF", en: "Save GIF" },
+      gifFail: { zh: "无法保存 GIF，请重试。", en: "Could not save GIF. Try again." },
+      gifBusy: { zh: "正在生成…", en: "Encoding…" },
       replay: { zh: "回放", en: "Replay" },
-      stop: { zh: "停止回放", en: "Stop replay" },
+      replayAgain: { zh: "重播", en: "Play again" },
       noMail: { zh: "还没有邮件。选择收件人后即可发送。", en: "No messages yet. Choose a recipient to send one." },
       lost: { zh: "连接中断，请从侧栏重新展开关系网。", en: "Connection lost. Reopen the graph from the sidebar." },
       copied: { zh: "已复制", en: "Copied" },
@@ -1051,18 +1470,29 @@
       $("sourceHint").textContent = source
         ? t("instruction", source.label)
         : t(source === null ? "unknownSource" : "checkingSource");
-      const usable = skill && typeof skill.version === "string" && Array.isArray(skill.targets) &&
+      const usable = source && skill && typeof skill.version === "string" && Array.isArray(skill.targets) &&
         skill.targets.every((target) =>
           target && typeof target.id === "string" && typeof target.path === "string" &&
           typeof target.token === "string" &&
           ["missing", "current", "update", "conflict"].includes(target.state));
       $("skillManager").hidden = !usable;
+      if (source === null) $("npxInstall").open = true;
       $("skillTargets").replaceChildren();
       $("skillNote").textContent = "";
       if (!usable) return;
       const version = "v" + skill.version;
-      const labels = { agents: "skillShared", claude: "skillClaude" };
+      const labels = { codex: "Codex", omp: "OMP", gemini: "Gemini CLI", claude: "Claude Code" };
+      const updates = skill.targets.filter(target => target.state === "update");
+      if (updates.length) {
+        const all = el("button", t("skillAll", updates.length));
+        all.id = "skillUpdateAll";
+        all.disabled = skillBusy;
+        all.onclick = () => reviewSkills("skillUpdate", updates);
+        $("skillTargets").append(all);
+      }
       const reasons = {
+        linked: "skillReasonLinked",
+        read: "skillReasonRead",
         symlink: "skillReasonSymlink",
         path: "skillReasonPath",
         unmanaged: "skillReasonUnmanaged",
@@ -1074,10 +1504,7 @@
         card.dataset.destination = target.id;
         card.dataset.state = target.state;
         const header = el("div", undefined, "row");
-        header.append(
-          el("code", target.path, "skillPath"),
-          el("small", t(labels[target.id] || "pluginSkill")),
-        );
+        header.append(el("strong", target.id === "agents" ? t("skillShared") : labels.claude));
         let meta;
         if (target.state === "missing") meta = t("skillNotInstalled") + " · " + version;
         else if (target.state === "current") meta = t("skillInstalled") + " · " + version;
@@ -1089,46 +1516,103 @@
           const reason = reasons[target.reason];
           meta = t("skillConflict") + (reason ? " · " + t(reason) : "");
         }
-        card.append(header, el("div", meta, "dim"));
-        if (target.state === "missing" || target.state === "update") {
-          const action = target.state === "missing" ? "skillInstall" : "skillUpdate";
-          const control = el("button", t(
-            action === "skillInstall" ? "skillInstallTo" : "skillUpdateTo",
-            target.path,
-          ));
+        card.append(header, el("code", target.path, "skillPath"));
+        const clients = el("div", undefined, "clients");
+        for (const client of target.clients || [])
+          clients.append(el("small", labels[client.id] + " · " +
+            t(client.detected ? "skillDetected" : "skillUnknown")));
+        card.append(clients);
+        if (target.id === "agents") appendOmpNotice(card, target);
+        if (target.state === "update" && target.installedVersion === skill.version)
+          meta += " · " + t("skillChanged");
+        header.append(el("span", meta, "skillState"));
+        const controls = el("div", undefined, "row");
+        const actions = { missing: ["skillInstall"], current: ["skillRemove"],
+          update: ["skillUpdate", "skillRemove"], conflict: [] };
+        for (const action of actions[target.state]) {
+          const control = el("button", t(action));
           control.dataset.skillAction = action;
           control.dataset.destination = target.id;
           control.disabled = skillBusy;
-          control.onclick = async () => {
-            if (skillBusy) return;
-            const ticket = sourceTicket;
-            skillBusy = true;
-            renderSource();
-            $("skillNote").textContent = t("skillWorking", target.path);
-            let error;
-            try {
-              const reply = await rpc(action, { destination: target.id, token: target.token });
-              if (reply?.state !== "current") throw Error(t("skillFailed"));
-            } catch (e) {
-              error = e.message || t("skillFailed");
-            }
-            const checked = await rpc("skillCheck").catch(() => null);
-            if (!guide || ticket !== sourceTicket) return;
-            skillBusy = false;
-            skill = checked;
-            renderSource();
-            if (!checked) {
-              $("actionError").textContent = error || t("skillRecheck");
-              return;
-            }
-            $("skillNote").textContent = error || t(
-              action === "skillInstall" ? "skillInstalledTo" : "skillUpdatedTo", target.path,
-            );
-          };
-          card.append(control);
+          control.onclick = () => reviewSkills(action, [target]);
+          controls.append(control);
         }
+        if (controls.childNodes.length) card.append(controls);
         $("skillTargets").append(card);
       }
+    }
+    function appendOmpNotice(container, target) {
+      const native = skill.ompNative;
+      if (native === "present" || native === "unknown")
+        container.append(el("small", t(native === "present" ? "skillOmpNative" : "skillOmpUnknown",
+          "~/.omp/agent/skills/agent-swarm/SKILL.md"), "skillPath"));
+      else if (!target.clients?.some(client => client.id === "omp" && client.detected)) return;
+      container.append(el("small", t("skillOmpCheck"), "dim"));
+    }
+    function skillChange(action, target) {
+      const from = target.installedVersion ? "v" + target.installedVersion : "";
+      const to = action === "skillRemove" ? "" : "v" + target.version;
+      return target.path + " · " + [from, to].filter(Boolean).join(" → ");
+    }
+    function reviewSkills(action, targets) {
+      if (skillBusy) return;
+      const box = el("div", undefined, "skillTarget");
+      box.append(el("strong", t("skillReview") + " · " + t(action)),
+        el("small", skill.pluginKey));
+      for (const target of targets)
+        box.append(el("code", skillChange(action, target), "skillPath"));
+      const shared = targets.find(target => target.id === "agents");
+      if (shared) {
+        box.append(el("small", t("skillImpact")));
+        appendOmpNotice(box, shared);
+      }
+      const controls = el("div", undefined, "row");
+      const cancel = el("button", t("skillCancel"));
+      cancel.id = "skillCancel";
+      cancel.onclick = renderSource;
+      const confirm = el("button", t("skillConfirm", t(action)));
+      confirm.id = "skillConfirm";
+      confirm.onclick = () => applySkills(action, targets);
+      controls.append(cancel, confirm);
+      box.append(controls);
+      $("skillNote").textContent = "";
+      $("skillTargets").replaceChildren(box);
+      cancel.focus();
+    }
+    async function applySkills(action, targets) {
+      if (skillBusy) return;
+      const ticket = sourceTicket;
+      skillBusy = true;
+      renderSource();
+      const expected = action === "skillRemove" ? "missing" : "current";
+      const success = { skillInstall: "skillInstalledTo", skillUpdate: "skillUpdatedTo",
+        skillRemove: "skillRemoved" };
+      const errors = new Map();
+      for (const target of targets) {
+        if (!guide || ticket !== sourceTicket) return;
+        $("skillNote").textContent = t("skillWorking", target.path);
+        try {
+          const reply = await rpc(action, { destination: target.id, token: target.token });
+          if (reply?.state !== expected || reply.destination !== target.id ||
+              reply.version !== target.version) throw Error(t("skillFailed"));
+        } catch (e) {
+          errors.set(target.id, e.message || t("skillFailed"));
+        }
+      }
+      const checked = await rpc("skillCheck").catch(() => null);
+      if (!guide || ticket !== sourceTicket) return;
+      skillBusy = false;
+      skill = checked?.pluginKey === skill.pluginKey && checked.version === skill.version ? checked : null;
+      renderSource();
+      if (!skill) {
+        $("actionError").textContent = [...errors.values(), t("skillRecheck")].join(" · ");
+        return;
+      }
+      $("skillNote").textContent = targets.map(target => {
+        const current = skill.targets.find(item => item.id === target.id);
+        const error = errors.get(target.id) || (current?.state !== expected && t("skillFailed"));
+        return error ? target.path + " · " + error : t(success[action], skillChange(action, target));
+      }).join("\n");
     }
     async function loadSource() {
       const ticket = ++sourceTicket;
@@ -1163,9 +1647,11 @@
     }
     function navigate(next = "", help = false) {
       rememberPosition();
+      if (patrolWrites.get(id)?.done) patrolWrites.delete(id);
       epoch++;
       stopReplay();
       if (next !== id || !data) {
+        resetGraph();
         activeTab = "overview";
         expanded = null;
         graphSelection = false;
@@ -1174,6 +1660,9 @@
         resetMail();
         taskPages = null;
         $("attention").replaceChildren();
+        $("patrolError").textContent = "";
+        $("patrol").open = false;
+        $("patrol").hidden = true;
         $("body").style.height = "";
         for (const key of panels) $(key).scrollTop = 0;
         sending = null;
@@ -1198,7 +1687,7 @@
       $("back").hidden = split || (!id && !guide);
       $("guide").hidden = !guide;
       $("refresh").hidden = guide;
-      $("setup").open = false;
+      $("setup").open = $("npxInstall").open = $("aiInstall").open = false;
       for (const status of $("guide").querySelectorAll('[role="status"]')) status.textContent = "";
       $("help").hidden = split || guide;
       $("split").hidden = split || guide || !id;
@@ -1213,7 +1702,7 @@
       if (help) loadSource();
       if (!help) {
         if (id && !data) $("detail").style.visibility = "hidden";
-        refresh();
+        return refresh();
       }
     }
     let directoryRows = [], searchText = "", composing = false, returnRow;
@@ -1300,13 +1789,63 @@
       stamp.append(el("span", t(key), "dateLabel"), el("span", short));
       return stamp;
     }
-    function runCounts(r) {
+    function participantCount(r) {
+      return r.historyComplete ? (r.participantCount === undefined ? r.size : r.participantCount) : null;
+    }
+    function runCounts(r, readOnly = false) {
+      const n = participantCount(r);
       return [
-        r.historyComplete ? t(r.size === 1 ? "singleMember" : "members", r.size) : t("unknownSize"),
+        Number.isInteger(n) ? t(n === 1 ? "oneParticipant" : "participants", n) : t("unknownParticipants"),
         t(r.count === 1 ? "singleLoaded" : "loaded", r.count),
+        ...(r.coordinatorUnbound || r.members?.[0]?.presence === "unbound" ? [t(readOnly ? "unboundReadOnly" : "coordinatorUnbound")] : []),
       ].join(" · ");
     }
+    $("alerts").ontoggle = () => renderAlerts(directoryRows);
+    function renderAlerts(runs) {
+      const root = $("alertItems");
+      const items = runs.flatMap(run => (run.alerts || []).map(item => ({run, item})));
+      const unknown = items.filter(({item}) => item.kind === "unknown").length;
+      $("alertCount").textContent = t("alertCount", items.length - unknown) +
+        (unknown ? " · " + t("alertUnknown", unknown) : "");
+      $("alertCount").classList.toggle("warn", items.length > unknown);
+      $("alerts").hidden = !runs.length || (!items.length && !$("alerts").open);
+      if (!$("alerts").open) return root.replaceChildren();
+      const fragment = document.createDocumentFragment();
+      const priority = ["approval", "decision", "blocked", "closureReview", "waiting", "offline", "unknown"];
+      items.sort((a, b) => priority.indexOf(a.item.kind) - priority.indexOf(b.item.kind));
+      for (const {run, item} of items) {
+        const card = el("div");
+        const title = button("", () => navigate(run.id), "alertRun");
+        title.title = run.title + " · " + run.id + (run.archived ? " · " + t("archived") : "");
+        title.setAttribute("aria-label", title.title);
+        title.append(el("span", run.title), el("small", run.id.length > 6 ? "…" + run.id.slice(-6) : run.id));
+        if (run.archived) title.append(el("small", t("archived")));
+        const info = el("div", undefined, "row");
+        const label = item.kind === "decision" ? "alertAnswer" :
+          item.kind === "waiting" ? "alertWaiting" : item.kind;
+        info.append(el("b", (item.name ? "@" + item.name + " · " : "") + t(label), "grow"));
+        if (item.target && item.binding) {
+          const focus = button(t("focus"), () => busy(focus, () =>
+            rpc("focus", { id: run.id, target: item.target, binding: item.binding })));
+          info.append(focus);
+        }
+        if (item.seq && item.kind !== "approval") {
+          info.append(button(t("alertMail", item.seq), async () => {
+            const ticket = epoch + 1;
+            await navigate(run.id);
+            if (epoch !== ticket || id !== run.id || !data) return;
+            await window.openMail({seq: item.seq, name: item.name});
+          }));
+        }
+        card.append(title, info);
+        if (item.kind === "approval") card.append(el("small", t("alertNative")));
+        fragment.append(card);
+      }
+      if (!items.length) fragment.append(el("small", t("alertClear")));
+      root.replaceChildren(fragment);
+    }
     function home(runs) {
+      renderAlerts(runs);
       directoryRows = runs;
       const empty = !runs.length && !query.value && document.activeElement !== query &&
         document.activeElement !== order;
@@ -1335,11 +1874,13 @@
       }
       const fullDate = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "long", hourCycle: "h23" });
       const compare = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
-      const size = r => r.historyComplete ? r.size : -1;
+      const size = r => participantCount(r) ?? -1;
       const scope = runs.filter(r => !!r.archived === archivedView);
       $("current").setAttribute("aria-pressed", String(!archivedView));
       $("archived").setAttribute("aria-pressed", String(archivedView));
-      $("archiveCount").textContent = String(archivedView ? scope.length : runs.length - scope.length);
+      const archivedCount = archivedView ? scope.length : runs.length - scope.length;
+      $("currentCount").textContent = String(runs.length - archivedCount);
+      $("archiveCount").textContent = String(archivedCount);
       $("archiveHint").hidden = !archivedView && !!scope.length;
       const rows = scope.filter(r => !searchText || r.title.toLowerCase().includes(searchText)
         || r.id.toLowerCase().includes(searchText)).sort((a, b) => {
@@ -1349,7 +1890,7 @@
           if (order.value === "size") diff = size(b) - size(a);
           return diff || newestFirst(a.last, b.last) || a.id.localeCompare(b.id);
         });
-      $("resultCount").textContent = searchText ? rows.length + " / " + scope.length : String(rows.length);
+      $("resultCount").textContent = searchText ? rows.length + " / " + scope.length : "";
       $("noMatches").hidden = rows.length > 0;
       $("emptyGroup").textContent = t(scope.length ? "noMatches" : archivedView ? "noneArchived" : "allArchived");
       $("clearQuery").hidden = !searchText;
@@ -1373,8 +1914,12 @@
         if (suffixes.has(r.id)) title.append(el("span", suffixes.get(r.id), "suffix"));
         const dates = el("span", undefined, "dates");
         dates.append(runDate("created", r.created, fullDate), runDate("updated", r.last, fullDate));
-        item.append(title, el("small", runCounts(r)), dates);
-        if (r.progress?.blocked) item.append(el("small", t("blocked") + " · " + r.progress.blocked, "warn"));
+        const meta = el("span", undefined, "runMeta");
+        meta.append(el("small", runCounts(r)));
+        item.append(title, meta, dates);
+        const count = r.alerts?.filter(a => a.kind !== "unknown").length;
+        if (count) meta.append(el("small", t("runPending", count), "warn"));
+        else if (!r.alerts && r.progress?.blocked) meta.append(el("small", t("blocked") + " · " + r.progress.blocked, "warn"));
         if (r.errors?.length) item.append(el("small", r.errors.join(" "), "warn"));
         const row = el("div", undefined, "runRow");
         row.append(item, action);
@@ -1480,70 +2025,197 @@
     const tagLabel = key => t(key === "done" ? "reported" : key);
     function attention(d) {
       const root = $("attention");
-      const blocked = new Map(d.tasks.filter(task => task.report === "blocked").map(task => [task.name, task]));
+      const blocked = new Map();
+      for (const task of d.tasks) {
+        if ((task.status ?? task.report) !== "blocked") continue;
+        if (!blocked.has(task.name)) blocked.set(task.name, []);
+        blocked.get(task.name).push(task);
+      }
       const rows = [];
       for (const m of d.members) {
-        const task = blocked.get(m.name);
+        if (m.retired) continue;
+        const issues = blocked.get(m.name);
         // Live waiting is a signal to inspect the terminal, never proof of an approval request.
-        if (!task && m.state !== "waiting" && m.state !== "blocked") continue;
-        const row = el("div");
-        const info = el("div", undefined, "row");
-        const state = task ? task.attention || "blocked" : m.state;
-        info.append(el("b", "@" + m.name, "grow"), el("span", t(state), "tag " + state));
-        if (canReceive(m)) info.append(focusButton(m));
-        else info.append(el("small", stateLabel(m.presence)));
-        row.append(info);
-        if (task) row.append(el("p", "#" + task.reportSeq + " · " + (task.reason || task.brief)));
-        rows.push(row);
+        if (!issues && m.state !== "waiting" && m.state !== "blocked") continue;
+        for (const task of issues || [null]) {
+          const row = el("div");
+          const info = el("div", undefined, "row");
+          const state = task ? task.needsClosure ? "closureReview" : task.attention || "blocked" : m.state;
+          info.append(el("b", (task?.taskId ? "#" + task.taskId + " · " : "") + "@" + m.name, "grow"), el("span", t(state), "tag " + state));
+          if (canReceive(m)) info.append(focusButton(m));
+          else info.append(el("small", stateLabel(m.presence)));
+          row.append(info);
+          if (task?.needsClosure) row.append(el("p", t("closureHint")));
+          if (task) row.append(el("p", "#" + (task.reportSeq ?? task.assignedSeq) + " · " + (task.reason || task.brief || "—")));
+          rows.push(row);
+        }
       }
       root.replaceChildren();
       if (rows.length) root.append(el("h2", t("attention", rows.length)), ...rows);
     }
+    function workStatus(task) {
+      const status = task.status ?? task.report;
+      if (status === "done") return t(task.stage === "deliver" ? "taskDelivered"
+        : task.stage === "test" ? "taskAccepted" : "reported");
+      if (status === "todo") return t("taskTodo");
+      if (status === "working") return t("taskWorking");
+      if (status === "withdrawn") return t("taskWithdrawn");
+      if (task.needsClosure) return t("closureReview");
+      return stateLabel(status);
+    }
+    function workInfo(task, owners) {
+      const info = el("div", undefined, owners ? "workInfo" : "");
+      const stage = { develop:"stageDevelop", review:"stageReview", fix:"stageFix",
+        recheck:"stageRecheck", test:"stageTest", deliver:"stageDeliver" }[task.stage];
+      const labels = [
+        stage && t(stage), task.role && t("taskRole", task.role),
+        task.handoffFrom && t("taskHandoff", task.handoffFrom),
+        task.dependsOn?.length && t("taskDepends", task.dependsOn.map(id => "#" + id).join(", ")),
+      ].filter(Boolean);
+      if (labels.length) info.append(el("p", labels.join(" · ")));
+      const active = owners && ["pending", "todo", "working", "blocked"].includes(task.status ?? task.report);
+      if (active || "read" in task || "write" in task) {
+        const scope = el("p", undefined, "scope dim");
+        for (const [key, paths] of [["scopeRead", task.read], ["scopeWrite", task.write]]) {
+          const value = paths == null ? t("scopeUnknown") : paths.length ? paths.join(", ") : t("scopeNone");
+          scope.append(el("span", t(key) + " · " + value,
+            active && key === "scopeWrite" && paths == null ? "undeclared" : ""));
+        }
+        info.append(scope);
+      }
+      if (owners && (task.conflicts?.length || task.externalConflicts?.length)) {
+        const peers = (task.conflicts || []).map(id => "#" + id + (owners.has(id) ? " @" + owners.get(id) : ""));
+        // Task numbers and aliases are local to a Run. Never infer a remote owner from this roster.
+        for (const {runId, taskId, name} of task.externalConflicts || [])
+          peers.push("Run " + runId + " · #" + taskId + (name ? " @" + name : ""));
+        info.append(el("p", t("scopeConflict", peers.join(", ")), "warn conflict"));
+      }
+      return info;
+    }
+    function evidence(task, open) {
+      const details = el("details");
+      details.dataset.task = task.taskId;
+      details.append(el("summary", t("taskEvidence", task.history.length)));
+      function populate() {
+        if (!details.open || details.childElementCount > 1) return;
+        let previous;
+        for (const entry of task.history) {
+          const round = !entry.assignedSeq || previous?.assignedSeq !== entry.assignedSeq;
+          const item = el("div", undefined, round ? "evidence round" : "evidence");
+          item.append(el("b", "#" + entry.seq + " · @" + entry.name + " · " + workStatus(entry)));
+          if (round || previous.stage !== entry.stage) item.append(workInfo(entry));
+          if (entry.brief && (round || entry.brief !== previous.brief)) item.append(el("p", entry.brief));
+          previous = entry;
+          if (entry.reason && entry.reason !== entry.brief) item.append(el("p", entry.reason));
+          details.append(item);
+        }
+      }
+      details.open = open;
+      populate();
+      details.ontoggle = populate;
+      return details;
+    }
     function overview(d) {
       attention(d);
-      const progress = d.progress;
+      // A null taskStats explicitly withholds progress. Only older workers omit the key.
+      const progress = d.historyComplete === false ? null : "taskStats" in d ? d.taskStats : d.progress;
+      const open = new Set([...$("tasks").querySelectorAll("details[open]")].map(node => node.dataset.task));
       $("segments").replaceChildren();
       $("tasks").replaceChildren();
-      $("summary").textContent = !progress ? t("partial") : !progress.total ? t("noWorkers")
+      const empty = !progress?.total && !d.tasks.length && !taskPages.tasks.length;
+      $("progressHeading").hidden = empty;
+      $("progressNote").hidden = !progress?.total;
+      $("summary").classList.toggle("emptyWork", empty);
+      $("summary").textContent = !progress ? t("partial") : !progress.total ? t("noCurrentTasks")
+        : d.taskStats ? [t("taskDone", progress.done + "/" + progress.total), t("blocked") + " " + progress.blocked,
+            t("taskWorking") + " " + progress.working, t("taskTodo") + " " + progress.todo].join(" · ")
         : t("finished", progress.done + "/" + progress.total) +
           (progress.blocked ? " · " + t("blocked") + " " + progress.blocked : "");
+      if (empty) {
+        $("summary").replaceChildren(el("strong", progress ? t("noWorkers") : t("partial")));
+        if (d.posts?.length || d.count) {
+          if (progress) $("summary").append(el("div", t("noTaskMail")));
+          $("summary").append(button(t("viewTaskMail"), () => {
+            showTab("board");
+            $("tab-board").focus();
+          }));
+        }
+      }
       if (progress) {
-        for (const state of ["done", "blocked", "pending"]) {
+        for (const state of d.taskStats ? ["done", "blocked", "working", "todo"] : ["done", "blocked", "pending"]) {
           if (!progress[state]) continue;
           const segment = el("i", undefined, state);
           segment.style.flexGrow = progress[state];
           $("segments").append(segment);
         }
       }
-      // Older active assignments also appear in the live view. Keep its status authoritative.
-      const tasks = new Map(taskPages.tasks.map(task => [task.assignedSeq, task]));
-      for (const task of d.tasks) tasks.set(task.assignedSeq, task);
-      for (const task of [...tasks.values()].sort((a, b) => b.assignedSeq - a.assignedSeq)) {
-        const row = el("div", undefined, "assignment " + task.report);
-        const head = el("div", undefined, "row");
-        const seq = "#" + task.assignedSeq + (task.reportSeq ? " → #" + task.reportSeq : "");
-        head.append(mark(task), el("b", "@" + task.name), el("span", tagLabel(task.report), "tag " + task.report), el("small", seq));
-        row.append(head, el("p", task.brief || "—", "brief"));
-        if (task.reason && task.report !== "blocked") row.append(el("p", task.reason, "brief dim"));
-        $("tasks").append(row);
+
+      // Active tasks may also occur on older pages. Live rounds take precedence.
+      const tasks = new Map();
+      for (const task of [...taskPages.tasks, ...d.tasks]) tasks.set(task.taskId ?? task.assignedSeq, task);
+      const owners = new Map([...tasks].map(([id, task]) => [id, task.name]));
+      const ordered = [...tasks.values()].sort((a, b) => b.assignedSeq - a.assignedSeq);
+      const groups = new Map([["workActive", []], ["workPast", []]]);
+      for (const task of ordered) {
+        const ended = ["withdrawn", "transferred", "superseded", "done"].includes(task.status ?? task.report);
+        groups.get(ended ? "workPast" : "workActive").push(task);
+      }
+      const unknown = groups.get("workActive").some(task => task.write == null);
+      if (unknown || d.externalIncomplete) {
+        const note = el("p", undefined, "scopeNotice");
+        note.textContent = t(unknown && d.externalIncomplete ? "scopeCombined" : unknown ? "scopeRisk" : "scopeIncomplete");
+        $("tasks").append(note);
+      }
+      for (const [key, group] of groups) {
+        if (!group.length) continue;
+        if (groups.get("workPast").length) $("tasks").append(el("h3", t(key)));
+        for (const task of group) {
+          const row = el("div", undefined, "assignment " + task.report);
+          const head = el("div", undefined, "row");
+          const seq = (task.taskId ? t("taskRound", task.assignedSeq) : "#" + task.assignedSeq) +
+            (task.reportSeq ? " → #" + task.reportSeq : "");
+          if (task.taskId) head.append(el("b", "#" + task.taskId));
+          else head.append(mark(task));
+          head.append(el("b", "@" + task.name), el("span", workStatus(task), "tag " + task.report), el("small", seq));
+          row.append(head, el("p", task.brief || "—", "brief"));
+          if (task.reason && task.reason !== task.brief) row.append(el("p", task.reason, "brief dim"));
+          row.append(workInfo(task, owners));
+          if (task.history?.length) row.append(evidence(task, open.has(String(task.taskId))));
+          $("tasks").append(row);
+        }
       }
       $("olderTasks").hidden = !taskPages.before;
     }
-    function profile(m, graph = false) {
+    function participantCounts(person) {
+      return person.sent == null || person.received == null ? t("rosterUnknown")
+        : t("sentCount", person.sent) + " · " + t("received", person.received);
+    }
+    function profile(m, graph = false, person = data.participants?.find(p => p.name === m.name) || m) {
       const box = el("div", undefined, "profile");
-      if (graph) box.append(el("b",mailName(m.name)));
-      if (m.brief && m.brief !== data.title) box.append(el("p",m.brief));
-      const counts = m.sent == null ? [] : [t("sentCount",m.sent), t("received",m.received)];
-      if (m.name === "you") {
-        if (data.edges.some(e => e.author === "you")) box.append(el("p", t("fromHere"), "dim"));
-        if (data.directives?.length) box.append(el("p", t("relayLine"), "dim"));
-      } else {
-        box.append(el("p", [m.address, m.session, ...counts].filter(Boolean).join(" · "), "dim"));
+      if (graph) {
+        const heading = el("div", undefined, "row");
+        heading.append(el("b",mailName(m.name)));
+        if (m.presence && !canReceive(m) && !m.retired) heading.append(el("span", stateLabel(m.presence), "dim"));
+        box.append(heading);
       }
-      const actions = el("div",undefined,"row");
-      if (m.address && !canReceive(m))
-        box.append(el("p", t(m.presence === "offline" ? "offlineHint" : "unknownHint"), "dim"));
-      if (canReceive(m)) {
+      if (m.role) box.append(el("span", t("taskRole", m.role)));
+      if (!graph && m.roleHistory?.length) {
+        const roles = el("details");
+        roles.dataset.member = m.name;
+        roles.append(el("summary", t("roleChanges", m.roleHistory.length)));
+        for (const entry of m.roleHistory) roles.append(el("p", "#" + entry.seq + " · " + entry.role));
+        box.append(roles);
+      }
+      if (m.brief && m.brief !== data.title) box.append(el("p",m.brief));
+      if (m.name === "you") {
+        if (data.edges?.some(e => e.author === "you")) box.append(el("p", t("fromHere"), "dim"));
+        if (data.directives?.length) box.append(el("p", t("relayLine"), "dim"));
+      }
+      box.append(el("p", participantCounts(person), "dim"));
+      for (const value of [m.address, m.session]) if (value) box.append(el("code", value));
+      if (m.retired) box.append(el("p", t("retiredHint"), "dim"));
+      if (!m.retired && canReceive(m)) {
+        const actions = el("div",undefined,"row");
         actions.append(focusButton(m));
         const choose = button(t("setRecipient"), () => {
           if (sending) return;
@@ -1555,14 +2227,23 @@
         }, "choose");
         choose.disabled = !!sending;
         actions.append(choose);
+        box.append(actions);
       }
-      box.append(actions);
       return box;
     }
     function members(d) {
       const focusName = document.activeElement.dataset?.member;
+      const openRoles = $("roster").querySelector(".profile details[open]")?.dataset.member;
       $("roster").replaceChildren();
-      for (const m of d.members) {
+      // Only native roster records can supply actions. Participant data is display-only.
+      const people = new Map((d.participants || []).map(person => [person.name, person]));
+      const roster = d.members.map(member => ({ member, person: people.get(member.name) || member }));
+      for (const member of d.members) people.delete(member.name);
+      for (const person of people.values()) {
+        if (person.kind !== "member") roster.push({ person });
+      }
+      for (const {member, person} of roster) {
+        const m = member || { name: person.name, address: person.kind === "address" ? person.name : null };
         const open = expanded === m.name;
         const row = button("", () => {
           expanded = open ? null : m.name;
@@ -1573,18 +2254,28 @@
         const avatar = face(m.name);
         if (m.report) avatar.append(mark(m));
         const bio = el("div", undefined, "grow");
-        const status = canReceive(m) && m.state !== "unknown"
+        const status = m.retired ? t("taskRetired") : canReceive(m) && m.state !== "unknown"
           ? t("online") + " · " + stateLabel(m.state) : stateLabel(m.presence);
-        bio.append(el("b",m.name), el("span",status,"status"),
-          el("small", m.brief || m.address));
+        const label = member ? member.name : person.kind === "user" ? t("you") : person.label;
+        const kind = person.kind === "supervisor" ? "rosterSupervisor" :
+          person.kind === "history" ? "rosterHistory" : person.kind === "user" ? "rosterUser" : "rosterAddress";
+        if (!member && person.kind !== "user") avatar.textContent = label.slice(0,1).toUpperCase();
+        bio.append(el("b", label), el("span", member ? status : t(kind), "status"));
+        if (!open && m.role) bio.append(el("small", m.role));
         const total = el("span",undefined,"dim total");
-        total.title = m.sent == null ? t("unknownSent") : t("sentCount",m.sent);
+        total.title = participantCounts(person);
         total.setAttribute("aria-label", total.title);
-        total.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h12v9H6l-4 3z" stroke="currentColor" fill="none" stroke-linejoin="round"/></svg>';
-        total.append(String(m.sent ?? "—"));
-        row.append(avatar, bio, el("small",m.agent || "—","agent"),total);
+        if (person.sent == null || person.received == null) total.textContent = "—";
+        else total.append(el("span", "↑ " + person.sent), el("span", "↓ " + person.received));
+        row.append(avatar, bio);
+        if (m.agent) row.append(el("small",m.agent,"agent"));
+        row.append(total);
         $("roster").append(row);
-        if (open) $("roster").append(profile(m));
+        if (open) {
+          const box = profile(m, false, person);
+          if (openRoles === m.name && m.roleHistory?.length) box.querySelector("details").open = true;
+          $("roster").append(box);
+        }
         if (focusName === m.name && activeTab === "members") row.focus({preventScroll:true});
       }
     }
@@ -1612,53 +2303,681 @@
         return row;
       }));
     }
-    let replayTimer, playing;
+    let replayTimer, playing, events = [], graphRun, liveBatch = [];
+    let positions = new Map(), layoutRevision = 0, drag, gifScene, gifJob;
+    const delay = () => 800 / Number($("rate").value);
+    const graphEventKey = e => JSON.stringify([e.seq,e.id,e.author,e.target,e.created]);
+    function resetGraph() {
+      stopReplay();
+      graphRun = drag = gifJob = gifScene = null;
+      events = liveBatch = [];
+      positions = new Map();
+      layoutRevision++;
+      $("hideIdle").checked = $("hideDone").checked = false;
+      $("advanced").hidden = true;
+      $("advancedToggle").setAttribute("aria-expanded","false");
+      $("gifOptions").hidden = $("tools").hidden = true;
+      $("viewToggle").setAttribute("aria-expanded","false");
+      $("gifToggle").setAttribute("aria-expanded","false");
+      gifStatus = "";
+      $("layoutNotice").textContent = $("gifResult").textContent = "";
+    }
+    function syncGraph(d) {
+      if (graphRun !== d.id) {
+        resetGraph();
+        graphRun = d.id;
+      }
+      const next = [...(d.replay || []), ...(d.directives || []).map(e => ({...e,relay:true}))]
+        .sort((a,b) => a.seq-b.seq || Number(!!b.relay)-Number(!!a.relay));
+      if (playing) {
+        playing = next.find(e => graphEventKey(e) === graphEventKey(playing));
+        if (!playing) stopReplay();
+      }
+      const last = events.at(-1)?.seq ?? 0;
+      liveBatch = activeTab === "network" && !playing ? next.filter(e => e.seq > last).slice(-12) : [];
+      events = next;
+      if (drag && !d.members.some(m => m.name === drag.name) && drag.name !== "you") drag = null;
+    }
     function stopReplay() {
-      clearInterval(replayTimer);
-      playing = null;
+      clearTimeout(replayTimer);
+      replayTimer = playing = null;
+      liveBatch = [];
       $("event").textContent = "";
-      $("replay").textContent = "↻ " + t("replay");
-      if (data && activeTab === "network") draw(data);
+    }
+    function seek(index, play = false) {
+      stopReplay();
+      playing = events[index];
+      if (playing && play) replayTimer = setTimeout(() => {
+        const next = events.indexOf(playing)+1;
+        if (next < events.length) seek(next,true);
+        else {
+          replayTimer = null;
+          transport();
+        }
+      },delay());
+      draw(data);
     }
     $("replay").onclick = () => {
-      if (playing) return stopReplay();
-      const events = [...(data.replay || []), ...(data.directives || []).map(entry => ({ ...entry, relay: true }))]
-        .sort((a, b) => a.seq - b.seq || Number(!!b.relay) - Number(!!a.relay));
-      let index = 0;
-      function step() {
-        if (index === events.length) return stopReplay();
-        playing = events[index++];
-        $("event").textContent = playing.relay
-          ? relayRoute() + " · " + t("linkedMail", playing.seq) + " · " + time(playing.created) + " — " + playing.summary
-          : "#" + playing.seq + " · " + time(playing.created) + " · " +
-            mailName(playing.author) + " → " + mailName(playing.target);
-        draw(data);
+      const index = events.indexOf(playing);
+      if (replayTimer) seek(index);
+      else seek(index < 0 || index === events.length-1 ? 0 : index,true);
+    };
+    $("goLive").onclick = () => seek(-1);
+    $("prevFrame").onclick = () => seek(playing ? events.indexOf(playing)-1 : events.length-1);
+    $("nextFrame").onclick = () => seek(events.indexOf(playing)+1);
+    $("advancedToggle").onclick = () => {
+      $("advanced").hidden = !$("advanced").hidden;
+      $("advancedToggle").setAttribute("aria-expanded",String(!$("advanced").hidden));
+    };
+    $("advanced").onkeydown = e => {
+      if (e.key === "Escape") {
+        $("advancedToggle").click();
+        $("advancedToggle").focus();
       }
-      $("replay").textContent = "■ " + t("stop");
-      step();
-      replayTimer = setInterval(step, 800);
+    };
+    $("jumpForm").onsubmit = e => {
+      e.preventDefault();
+      const index = $("jumpIndex").valueAsNumber;
+      if (Number.isInteger(index) && index >= 1 && index <= events.length) seek(index-1);
+    };
+    $("rate").onchange = () => { if (replayTimer) seek(events.indexOf(playing),true); };
+    function transport() {
+      const count = events.length, i = playing ? events.indexOf(playing) : count;
+      const history = data.coordinatorUnbound || data.members[0]?.presence === "unbound";
+      $("transport").hidden = !count;
+      $("noEvents").hidden = !!count;
+      if (!count) $("gifOptions").hidden = true;
+      $("frameCount").hidden = !playing;
+      $("frameCount").textContent = playing ? (i+1)+"/"+count : "";
+      $("jumpIndex").max = count;
+      $("jumpTotal").textContent = "/ "+count;
+      if (document.activeElement !== $("jumpIndex")) $("jumpIndex").value = playing ? i+1 : count;
+      $("jumpIndex").disabled = $("jumpTo").disabled = count < 2;
+      $("rate").disabled = !count;
+      $("gifToggle").disabled = !count;
+      $("prevFrame").disabled = count < 2 || !i;
+      $("nextFrame").disabled = i >= count-1;
+      $("goLive").disabled = !playing;
+      const back = t(history ? "toLatest" : "toLive");
+      $("goLive").title = back;
+      $("goLive").setAttribute("aria-label",back);
+      $("goLive").querySelector("span").textContent = back;
+      for (const key of ["viewToggle","advancedToggle"])
+        $(key).classList.toggle("filtered",$("hideIdle").checked || $("hideDone").checked);
+      const restart = playing && i === count-1;
+      const action = replayTimer ? "pauseFrame" : restart ? "replayAgain" : playing ? "resumeFrame" : "replay";
+      $("replay").querySelector("span").textContent = t(action);
+      $("replay").title = t(action);
+      $("replay").setAttribute("aria-label",t(action));
+      $("replay").querySelector("path").setAttribute("d",replayTimer ? "M3 2h4v12H3zM9 2h4v12H9z" :
+        restart ? "M3.3 4A6.4 6.4 0 1 1 2 10h2.2A4.3 4.3 0 1 0 5 5.3L7 7H1V2z" : "M3 1.5v13L14 8z");
+      if (!playing) return;
+      $("event").textContent = playing.relay
+        ? relayRoute() + " · " + t("linkedMail",playing.seq) + " · " + time(playing.created) + " — " + playing.summary
+        : "#" + playing.seq + " · " + time(playing.created) + " · " +
+          graphName(playing.author) + " → " + graphName(playing.target);
+    }
+    let loadedPositions, layoutWrites = Promise.resolve(), dragPaint;
+    async function loadPositions() {
+      if (loadedPositions === positions) return;
+      loadedPositions = positions;
+      const rev = layoutRevision;
+      try {
+        await layoutWrites;
+        if (rev !== layoutRevision) return;
+        const {layout} = await rpc("layoutGet");
+        if (rev !== layoutRevision) return;
+        for (const [name,x,y] of layout)
+          if (drag?.name !== name && [x,y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) positions.set(name,[x,y]);
+        if (positions.size && data && activeTab === "network") draw(data);
+      } catch {
+        if (rev === layoutRevision) $("layoutNotice").textContent = t("layoutError");
+      }
+    }
+    function savePositions() {
+      const rev = ++layoutRevision, run = graphRun;
+      const layout = Array.from(positions,([name,[x,y]]) => [name,x,y]);
+      layoutWrites = layoutWrites.then(async () => {
+        try {
+          await rpc("layoutSet",{id:run,layout});
+          if (rev === layoutRevision) $("layoutNotice").textContent = "";
+        } catch {
+          if (rev === layoutRevision) $("layoutNotice").textContent = t("layoutError");
+        }
+      });
+    }
+    $("resetLayout").onclick = () => { positions.clear(); savePositions(); draw(data); };
+    $("hideIdle").onchange = $("hideDone").onchange = () => draw(data);
+    $("graph").onpointermove = e => {
+      if (drag?.pointer !== e.pointerId || (!drag.moved && Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<4)) return;
+      drag.moved = true;
+      const rect = $("graph").firstChild.getBoundingClientRect();
+      const clamp = n => Math.min(1,Math.max(0,n));
+      positions.set(drag.name,[clamp((e.clientX-rect.left)/rect.width),clamp((e.clientY-rect.top)/rect.height)]);
+      if (!dragPaint) dragPaint = requestAnimationFrame(() => {
+        dragPaint = null;
+        if (activeTab === "network" && data) draw(data);
+      });
+    };
+    $("graph").onpointerup = $("graph").onpointercancel = e => {
+      if (drag?.pointer !== e.pointerId) return;
+      const {moved,name} = drag;
+      drag = null;
+      if (moved) savePositions();
+      else if (e.type === "pointerup") select(name);
+    };
+    // Indexed GIF89a. Use a fixed palette so successive frames never flicker.
+    function gifWriter(w,h) {
+      const bytes = [71,73,70,56,57,97];
+      const word = n => bytes.push(n & 255,n >> 8);
+      word(w); word(h);
+      bytes.push(0xf1,0,0, 249,250,253, 28,39,63, 0,109,217, 178,196,219);
+      bytes.push(33,255,11,...new TextEncoder().encode("NETSCAPE2.0"),3,1,0,0,0);
+      function frame(rgba, duration) {
+        bytes.push(33,249,4,4);
+        word(duration);
+        bytes.push(0,0,44,0,0,0,0);
+        word(w); word(h);
+        bytes.push(0,2);
+        // GIF LZW codes are packed low bit first in 255-byte sub-blocks.
+        let block = [], bits = 0, pending = 0, width = 3, next = 6;
+        const dict = new Map();
+        function emit(code) {
+          pending |= code << bits;
+          bits += width;
+          while (bits >= 8) {
+            block.push(pending & 255);
+            bits -= 8;
+            pending >>>= 8;
+            if (block.length === 255) { bytes.push(255,...block); block = []; }
+          }
+        }
+        emit(4);
+        let prefix;
+        for (let i=0; i<rgba.length; i+=4) {
+          const r = rgba[i], b = rgba[i+2];
+          const pixel = b-r > 85 ? 2 : r < 110 ? 1 : r < 222 ? 3 : 0;
+          if (prefix === undefined) { prefix = pixel; continue; }
+          const key = prefix*4+pixel;
+          if (dict.has(key)) { prefix = dict.get(key); continue; }
+          emit(prefix);
+          if (next === 4096) {
+            emit(4);
+            dict.clear();
+            next = 6;
+            width = 3;
+          } else {
+            // Decoder creates its dictionary entry one code later.
+            if (next === 1 << width) width++;
+            dict.set(key,next++);
+          }
+          prefix = pixel;
+        }
+        emit(prefix);
+        if (next === 1 << width && width < 12) width++;
+        emit(5);
+        if (bits) block.push(pending & 255);
+        if (block.length) bytes.push(block.length,...block);
+        bytes.push(0);
+      }
+      return {frame,finish() { bytes.push(59); return Uint8Array.from(bytes).buffer; }};
+    }
+    let gifStatus = "";
+    function gifControls(status = gifStatus) {
+      gifStatus = status;
+      const busy = !!gifJob?.busy, ready = !!gifJob?.buffer;
+      const failed = status === "gifEncodeFail" || status === "gifFail";
+      const opened = !$("gifOptions").hidden;
+      $("gifToggle").setAttribute("aria-expanded",String(opened));
+      $("gifToggle").title = t("gifOptions") + (status ? " · "+t(status) : "");
+      $("gifToggle").setAttribute("aria-label",$("gifToggle").title);
+      $("gifMark").textContent = opened ? "⌃" : failed ? "!" : busy ? "…" : ready ? "✓" : "⌄";
+      $("gifMark").classList.toggle("warn",failed);
+      $("gifResult").classList.toggle("warn",failed);
+      const result = status && !busy && status !== "gifReady" ? t(status) : "";
+      if ($("gifResult").textContent !== result) $("gifResult").textContent = result;
+      $("generateGif").hidden = ready;
+      $("generateGif").disabled = !gifScene?.mail.length || busy;
+      $("generateGif").textContent = t(busy ? "gifBusy" : failed ? "gifRetry" : "generateGif");
+      $("saveGif").hidden = !ready;
+      $("saveGif").disabled = !!gifJob?.saving;
+    }
+    $("viewToggle").onclick = () => {
+      $("tools").hidden = !$("tools").hidden;
+      $("viewToggle").setAttribute("aria-expanded",String(!$("tools").hidden));
+      $("gifOptions").hidden = true;
+      gifControls();
+    };
+    $("gifToggle").onclick = () => {
+      $("tools").hidden = true;
+      $("viewToggle").setAttribute("aria-expanded","false");
+      $("gifOptions").hidden = !$("gifOptions").hidden;
+      gifControls($("gifOptions").hidden && gifStatus === "gifChanged" ? "" : gifStatus);
+    };
+    function prepareScene(w,h,pos,geometry) {
+      const mail = events.slice(0,playing ? events.indexOf(playing)+1 : events.length)
+        .filter(e => !e.relay && pos.has(e.author) && pos.has(e.target)).slice(-20);
+      const names = new Map([...pos.keys()].map(name => [name,graphName(name)]));
+      const range = mail.length ? t(mail.length === 1 ? "gifSingle" : "gifRange",mail.length)+" · #"+mail[0].seq+
+        (mail.length > 1 ? "–"+mail.at(-1).seq : "") : t("gifEmpty");
+      const key = JSON.stringify([w,h,[...pos],mail.map(e=>[graphEventKey(e),geometry.paths.get(routeKey(e))]),
+        [...names],[...geometry.labels]]);
+      if (gifJob && gifJob.scene.key !== key) {
+        gifJob = null;
+        gifStatus = "gifChanged";
+      }
+      gifScene = {w,h,pos,names,mail,key,geometry};
+      $("gifRange").textContent = range;
+      $("gifRange").title = t("gifLimit");
+      $("gifRange").setAttribute("aria-label",range+" · "+t("gifLimit"));
+      gifControls();
+    }
+    async function encodeScene(job) {
+      const {pos,w,h,names,mail,geometry} = job.scene;
+      const canvas = el("canvas");
+      const scale = Math.min(640/w,460/h,1.5);
+      const width = canvas.width = Math.max(320,Math.ceil(w*scale));
+      const height = canvas.height = Math.ceil(h*scale)+40;
+      const ctx = canvas.getContext("2d",{willReadFrequently:true});
+      const gif = gifWriter(width,height);
+      ctx.textAlign = "center";
+      const point = name => {
+        const [x,y] = pos.get(name);
+        return [(width-w*scale)/2+x*scale, y*scale+32];
+      };
+      function circle(x,y,r,color) {
+        ctx.beginPath();
+        ctx.arc(x,y,r,0,2*Math.PI);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+      for (const e of mail) {
+        if (gifJob !== job) return;
+        const route=document.createElementNS("http://www.w3.org/2000/svg","path");
+        route.setAttribute("d",geometry.paths.get(routeKey(e)));
+        const path=new Path2D(route.getAttribute("d"));
+        const length=route.getTotalLength();
+        for (const phase of [.1,.38,.66,.94]) {
+          ctx.fillStyle = "#f9fafd";
+          ctx.fillRect(0,0,width,height);
+          ctx.font = "bold 14px system-ui";
+          ctx.fillStyle = "#1c273f";
+          ctx.fillText("#"+e.seq+"   "+names.get(e.author)+" → "+names.get(e.target),width/2,22,width-16);
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = "#b2c4db";
+          ctx.save();
+          ctx.translate((width-w*scale)/2,32);
+          ctx.scale(scale,scale);
+          ctx.lineWidth=1.6/scale;
+          ctx.stroke(path);
+          ctx.restore();
+          for (const [name,label] of names) {
+            const [a,b] = point(name);
+            const lit = name === e.author || name === e.target;
+            if (name === e.target && phase > .6) circle(a,b,16,"#b2c4db");
+            circle(a,b,10,lit?"#006dd9":"#b2c4db");
+            ctx.fillStyle = "#1c273f";
+            ctx.font = "600 12px system-ui";
+            const anchor=geometry.labels.get(name);
+            ctx.fillText(anchor.text,a+anchor.x*scale,b+anchor.y*scale,Math.min(92,90*scale));
+          }
+          const dot=route.getPointAtLength(length*phase);
+          circle((width-w*scale)/2+dot.x*scale,32+dot.y*scale,3.5,"#1c273f");
+          gif.frame(ctx.getImageData(0,0,width,height).data,phase>.9?32:16);
+        }
+        await new Promise(resolve => setTimeout(resolve,0));
+      }
+      return gif.finish();
+    }
+    $("generateGif").onclick = async () => {
+      if (gifJob?.busy || !gifScene?.mail.length) return;
+      if (replayTimer) seek(events.indexOf(playing));
+      const job = gifJob = {scene:gifScene,busy:true};
+      gifControls("gifBusy");
+      try {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        job.buffer = await encodeScene(job);
+        if (gifJob !== job) return;
+        job.busy = false;
+        gifControls("gifReady");
+      } catch {
+        if (gifJob === job) {
+          job.busy = false;
+          gifControls("gifEncodeFail");
+        }
+      }
+    };
+    $("saveGif").onclick = async () => {
+      const job = gifJob;
+      if (!job?.buffer || job.saving) return;
+      job.saving = true;
+      gifControls();
+      const suggestedName = "swarm.gif", mimeType = "image/gif";
+      try {
+        if (split) {
+          const link = el("a");
+          link.download = suggestedName;
+          link.href = URL.createObjectURL(new Blob([job.buffer],{type:mimeType}));
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href),30000);
+          gifControls("gifRequested");
+        } else {
+          const result = await window.orca.host.call("files.saveAs",{suggestedName,mimeType,data:job.buffer.slice(0)});
+          if (gifJob === job) gifControls(result.status === "saved" ? "gifSaved" : "gifCancelled");
+        }
+      } catch {
+        if (gifJob === job) gifControls("gifFail");
+      } finally {
+        job.saving = false;
+        if (gifJob === job) gifControls();
+      }
     };
     function select(name) {
+      const m = data.members.find(m => m.name === name) || (name === "you" && hasUser(data) && {name:"you"});
+      if (!m) return;
       selected = name;
       graphSelection = true;
-      const m = data.members.find(m => m.name === selected) || {name:"you"};
       $("who").replaceChildren(profile(m,true));
       draw(data);
     }
     function hasUser(d) {
-      return d.directives?.length || d.edges.some(e => e.author === "you" || e.target === "you");
+      return d.directives?.length || [...d.edges,...(d.replay || [])].some(e => e.author === "you" || e.target === "you");
+    }
+    // Only native members and the verified local sender can open profiles.
+    // Names for other endpoints are lookup keys, never labels or recipients.
+    let graphLabels = new Map();
+    function graphName(name) {
+      return graphLabels.get(name) ?? mailName(name);
+    }
+    const nodeRadius = name => name === "coordinator" ? 22 : 18;
+    const routeKey = e => JSON.stringify([e.author,e.target,!!e.relay]);
+    const fontProbe = el("canvas").getContext("2d");
+    let graphGeometry, ringLayout;
+    // Minimize the circular distance of peer traffic. Keep the resulting
+    // slots stable across replay, weight updates and refreshes of the same Run.
+    function ringSlots(roster, edges) {
+      const names=roster.slice(1).map(m=>m.name);
+      const slots=new Map(names.map((name,i)=>[name,i]));
+      const links=edges.filter(e=>slots.has(e.author) && slots.has(e.target) && !e.relay);
+      const key=JSON.stringify([graphRun,names.slice().sort(),links.map(routeKey).sort()]);
+      if (ringLayout?.key===key) return ringLayout.slots;
+      const size=names.length;
+      const cost=()=>{
+        let total=0;
+        for (const {author,target,weight} of links) {
+          const gap=Math.abs(slots.get(author)-slots.get(target));
+          const steps=Math.min(gap,size-gap);
+          total+=Math.log2(1+weight)*steps*steps;
+        }
+        return total;
+      };
+      // Bound work on unusually large directories. No geometry changes on tick.
+      if (links.length && size<=40) {
+        let score=cost();
+        for (let pass=0;pass<5;pass++) {
+          const previous=score;
+          for (let i=0;i<size;i++) for (let j=i+1;j<size;j++) {
+            const a=names[i], b=names[j], x=slots.get(a), y=slots.get(b);
+            slots.set(a,y).set(b,x);
+            const candidate=cost();
+            if (candidate+.001<score) score=candidate;
+            else slots.set(a,x).set(b,y);
+          }
+          if (previous===score) break;
+        }
+      }
+      ringLayout={key,slots};
+      return slots;
+    }
+    // Geometry is independent of the replay cursor. Reserve labels and badges
+    // before routing so an animation never has to move text out of its way.
+    function curveSamples({a,b,cx,cy,ex,ey}) {
+      return Array.from({length:33},(_,i)=>{
+        const t=i/32,s=1-t;
+        return {x:s*s*s*a.x+3*s*s*t*cx+3*s*t*t*ex+t*t*t*b.x,
+          y:s*s*s*a.y+3*s*s*t*cy+3*s*t*t*ey+t*t*t*b.y};
+      });
+    }
+    function crossesReverse(curve,reverse) {
+      const first=curveSamples(curve), second=reverse.samples;
+      const side=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+      for (let i=1;i<first.length;i++) {
+        const a=first[i-1], b=first[i];
+        for (let j=1;j<second.length;j++) {
+          const c=second[j-1], d=second[j];
+          if (side(a,b,c)*side(a,b,d)<0 && side(c,d,a)*side(c,d,b)<0) return true;
+        }
+      }
+      return false;
+    }
+    function buildGeometry(roster,edges,pos,w,h,slots) {
+      const key = JSON.stringify([w,h,[...pos],edges.map(routeKey),roster.map(m=>
+        [graphName(m.name),!!m.report,m.state==="working" && m.presence==="online"])]);
+      if (graphGeometry?.key === key) return graphGeometry;
+      const circles=[], boxes=[], labels=new Map(), paths=new Map(), ports=new Map();
+      fontProbe.font = "600 12px "+getComputedStyle($("graph")).fontFamily;
+      const badges=new Map();
+      for (const m of roster) {
+        const [x,y]=pos.get(m.name);
+        // Keep status marks on the outward hemisphere, away from hub spokes.
+        const side=x < w/2 ? -1 : 1;
+        badges.set(m.name,side);
+        ports.set(m.name,[]);
+        circles.push({x,y,r:nodeRadius(m.name)+8,name:m.name});
+        if (m.report) circles.push({x:x+side*15,y:y+13,r:9});
+        if (m.state==="working" && m.presence==="online") circles.push({x:x+side*15,y:y-13,r:9});
+      }
+      for (const m of roster) {
+        const [x,y]=pos.get(m.name);
+        const name=m.external || m.name==="you" ? graphName(m.name) : m.name;
+        const text=name.length>12 ? name.slice(0,5)+"…"+name.slice(-4) : name;
+        const half=Math.ceil(fontProbe.measureText(text).width/2)+5;
+        const dy=nodeRadius(m.name)+(w>=640 && m.name==="coordinator" ? 35 : 17), side=nodeRadius(m.name)+half+8;
+        const above=y<h/2 ? -dy : dy;
+        const options=[[0,above],[0,-above],[side,0],[-side,0]];
+        let best;
+        for (let [dx,dy] of options) {
+          dx=Math.max(half-x,Math.min(w-half-x,dx));
+          const box={x:x+dx,y:y+dy,half};
+          const overlap=circles.some(c=>c.name!==m.name && Math.abs(c.x-box.x)<half+c.r && Math.abs(c.y-box.y)<11+c.r)
+            || boxes.some(b=>Math.abs(b.x-box.x)<half+b.half && Math.abs(b.y-box.y)<23);
+          if ((!dy && Math.abs(dx)<side-1) || box.y<12 || box.y>h-12 || overlap) continue;
+          // Prefer the side facing away from adjacent connections.
+          const lateral=w>=640 && Math.abs(x-w/2)>2*Math.abs(y-h/2);
+          let score=lateral ? (Math.sign(dx)===Math.sign(x-w/2) ? 0 : 3) : dy===above ? 0 : 1;
+          for (const e of edges) {
+            if (e.author!==m.name && e.target!==m.name) continue;
+            const [a,b]=pos.get(e.author===m.name ? e.target : e.author);
+            const dot=((a-x)*dx+(b-y)*dy)/(Math.hypot(a-x,b-y)*Math.hypot(dx,dy)||1);
+            score+=Math.max(0,dot-.6)*8;
+          }
+          if (!best || score<best.score) best={...box,score};
+        }
+        const box=best || {x,y:y+above,half};
+        boxes.push(box);
+        labels.set(m.name,{text,x:box.x-x,y:box.y-y+4});
+      }
+      // Reserve inbound ports on busy nodes before routing less constrained
+      // edges. Use layout order rather than mail order to keep paths stable.
+      const inbound=new Map(), order=new Map(slots);
+      if (roster.length) order.set(roster[0].name,-1);
+      for (const e of edges) inbound.set(e.target,(inbound.get(e.target)||0)+1);
+      const prioritized=edges.slice().sort((a,b)=>inbound.get(b.target)-inbound.get(a.target) ||
+        order.get(a.target)-order.get(b.target) || order.get(a.author)-order.get(b.author));
+      const bends=new Map();
+      for (const edge of prioritized) {
+        const {author,target}=edge;
+        const reverse=bends.get(routeKey({author:target,target:author}));
+        const [x,y]=pos.get(author),[u,v]=pos.get(target);
+        const distance=Math.hypot(u-x,v-y), direction=Math.atan2(v-y,u-x);
+        const reach=Math.max(12,Math.min(145,(distance-36)*.34));
+        const near=r=>r.x>Math.min(x,u)-reach*2-80 && r.x<Math.max(x,u)+reach*2+80 &&
+          r.y>Math.min(y,v)-reach*2-80 && r.y<Math.max(y,v)+reach*2+80;
+        const localCircles=circles.filter(c=>c.name!==author && c.name!==target && near(c));
+        const localBoxes=boxes.filter(near);
+        const offset=(edge.relay?-1:1)*Math.atan2(edge.relay?84:40,distance);
+        const pairDirection=Math.sign(reverse?.bend || offset);
+        const paired=edges.some(e=>e.target===author && e.author===target && !e.relay);
+        function candidates(name,x,y,angle,incoming) {
+          const result=[];
+          const divisions=incoming && inbound.get(name)>6 ? 36 : 18;
+          for (let i=0;i<divisions+2;i++) {
+            const turn=(i%2 ? -1 : 1)*Math.ceil(i/2)*Math.PI/divisions;
+            const a=angle+turn, dx=Math.cos(a), dy=Math.sin(a), r=nodeRadius(name);
+            const p={x:x+r*dx,y:y+r*dy,dx,dy,cost:turn*turn};
+            // Leave the source on the free side. A shorter final handle
+            // keeps reciprocal arrows radial near crowded receiving ports.
+            if (paired && !edge.relay && !incoming &&
+                (Math.cos(direction)*dy-Math.sin(direction)*dx)*pairDirection<=0) p.cost+=4;
+            for (const q of ports.get(name)) {
+              const gap=Math.hypot(p.x-q.x,p.y-q.y);
+              const min=incoming && q.incoming ? 7.25 : 3;
+              if (gap<min) p.cost+=(min-gap)*(incoming && q.incoming ? 90 : .5);
+            }
+            result.push(p);
+          }
+          return result.sort((a,b)=>a.cost-b.cost);
+        }
+        const starts=candidates(author,x,y,direction+offset,false);
+        const ends=candidates(target,u,v,direction+Math.PI-offset,true);
+        let best;
+        // Search smooth radial cubic arcs, penalizing blocked ports and paths.
+        // Test the full curve rather than just its midpoint or bounding box.
+        for (const arm of [reach,reach*1.8,reach*.48]) {
+          const penalty=arm===reach ? 0 : .35;
+          if (best?.cost<penalty) break;
+          for (const a of starts) {
+            if (best && a.cost+penalty>=best.cost) break;
+            for (const b of ends) {
+              let cost=a.cost+b.cost+penalty;
+              if (best && cost>=best.cost) break;
+              const startArm=arm/(1+Math.min(a.cost,2)*.6);
+              const endArm=arm/(1+(paired && !edge.relay ? 2 : Math.min(b.cost,2))*.6);
+              const cx=a.x+a.dx*startArm,cy=a.y+a.dy*startArm;
+              const ex=b.x+b.dx*endArm,ey=b.y+b.dy*endArm;
+              // Opposite directions should stay on opposite sides of the chord.
+              // Permit a shared side only if a label or node blocks the other.
+              const bend=((cx+ex-x-u)*(y-v)+(cy+ey-y-v)*(u-x))/(distance || 1);
+              // Compare both ports and control points in the same chord frame.
+              // Keeping them ordered discourages crossings even near the tips.
+              if (reverse && !edge.relay) {
+                const gap=(x1,y1,x2,y2)=>((x1-x2)*(y-v)+(y1-y2)*(u-x))*pairDirection/(distance || 1);
+                const start=gap(a.x,a.y,reverse.b.x,reverse.b.y);
+                const end=gap(b.x,b.y,reverse.a.x,reverse.a.y);
+                if (start*end<=0 || Math.min(Math.abs(start),Math.abs(end))<2) cost+=80;
+                if (gap(cx,cy,reverse.ex,reverse.ey)*Math.sign(start)<7 || gap(ex,ey,reverse.cx,reverse.cy)*Math.sign(end)<7) cost+=12;
+              }
+              else if (reverse && bend*reverse.bend<=0) cost+=3;
+              if (best && cost>=best.cost) continue;
+              const steps=Math.min(400,Math.ceil((arm*2+Math.hypot(ex-cx,ey-cy))/4));
+              for (let k=0;k<=steps;k++) {
+                const t=k/steps,s=1-t;
+                const px=s*s*s*a.x+3*s*s*t*cx+3*s*t*t*ex+t*t*t*b.x;
+                const py=s*s*s*a.y+3*s*s*t*cy+3*s*t*t*ey+t*t*t*b.y;
+                if (px<5 || py<5 || px>w-5 || py>h-5 ||
+                    (px-x)**2+(py-y)**2<nodeRadius(author)**2-.1 ||
+                    (px-u)**2+(py-v)**2<nodeRadius(target)**2-.1 ||
+                    localCircles.some(c=>(px-c.x)**2+(py-c.y)**2<c.r*c.r) ||
+                    localBoxes.some(r=>Math.abs(px-r.x)<r.half && Math.abs(py-r.y)<12)) cost+=1000;
+                if (best && cost>=best.cost) break;
+              }
+              // A detour around a badge can cross the return arc even with
+              // correctly ordered endpoints. Check only competitive candidates.
+              if (reverse?.samples && (!best || cost<best.cost) && crossesReverse({a,b,cx,cy,ex,ey},reverse))
+                cost+=800;
+              if (!best || cost<best.cost)
+                best={a,b,cost,bend,cx,cy,ex,ey,path:"M"+a.x+" "+a.y+" C"+cx+" "+cy+" "+ex+" "+ey+" "+b.x+" "+b.y};
+            }
+          }
+        }
+        ports.get(author).push(best.a);
+        ports.get(target).push({...best.b,incoming:true});
+        paths.set(routeKey(edge),best.path);
+        if (paired) best.samples=curveSamples(best);
+        bends.set(routeKey(edge),best);
+      }
+      return graphGeometry={key,labels,paths,badges};
+    }
+    function renderRoutes(rows,openPair) {
+      const root=$("routes"), old=root.firstChild;
+      if (!rows.length) { root.replaceChildren(); return; }
+      // Do not replace a focused control or a text selection on every replay tick.
+      const version=JSON.stringify([locale,rows]);
+      if (old?.version===version) return;
+      const routes=el("details"), list=el("div",undefined,"directions");
+      routes.version=version;
+      routes.open=!!old?.open;
+      const summary=el("summary",t("outside",rows.length));
+      routes.append(summary,list);
+      const focused=document.activeElement;
+      const expanded=new Set([...root.querySelectorAll(".reveal[aria-expanded=true]")].map(b=>b.dataset.route));
+      let restore=focused===old?.firstChild ? summary : null;
+      for (const {author,target,weight,from,to} of rows) {
+        const key=JSON.stringify([author,target]);
+        const row=el("p",undefined,"direction");
+        const pair=button(undefined,()=>openPair(author,target),"pair");
+        const full=mailName(author)+" → "+mailName(target);
+        pair.dataset.route=key;
+        pair.title=t("routeMail")+" · "+full;
+        pair.setAttribute("aria-label",pair.title+" × "+weight);
+        pair.append(el("bdi",from)," → ",el("bdi",to),el("span"," × "+weight,"weight"));
+        row.append(pair);
+        list.append(row);
+        if (focused?.dataset.route===key) restore=pair;
+        if (from!==mailName(author) || to!==mailName(target) || full.length>27) {
+          const address=el("div",full,"address");
+          address.hidden=!expanded.has(key);
+          const reveal=button(undefined,()=>{
+            address.hidden=!address.hidden;
+            reveal.setAttribute("aria-expanded",String(!address.hidden));
+            if (!address.hidden) address.scrollIntoView({block:"nearest"});
+          },"reveal");
+          reveal.dataset.route=key;
+          reveal.title=t("fullRoute");
+          reveal.setAttribute("aria-label",reveal.title+" · "+from+" → "+to);
+          reveal.setAttribute("aria-expanded",String(!address.hidden));
+          if (restore===pair && focused.classList.contains("reveal")) restore=reveal;
+          row.append(reveal);
+          list.append(address);
+        }
+      }
+      const scroll=old?.lastChild.scrollTop || 0;
+      root.replaceChildren(routes);
+      list.scrollTop=scroll;
+      restore?.focus({preventScroll:true});
     }
     function draw(d) {
-      const roster = [...d.members];
+      loadPositions();
+      const known = new Set(d.members.map(m => m.name));
+      known.add("you");
+      const labels = new Map([...(d.graphNodes || []),...(d.participants || [])].map(node => [node.name,node.label]));
+      graphLabels = new Map();
+      for (const {author,target} of [...d.edges,...events]) {
+        for (const name of [author,target]) {
+          if (known.has(name) || graphLabels.has(name)) continue;
+          graphLabels.set(name,labels.get(name) || t("graphAddress",graphLabels.size+1));
+        }
+      }
+      transport();
+      const hidden = new Set(d.members.filter(m => m.name !== "coordinator" &&
+        (($("hideDone").checked && m.report === "done") ||
+         ($("hideIdle").checked && (m.presence === "offline" || ["done","idle"].includes(m.state))))).map(m => m.name));
+      const roster = d.members.filter(m => !hidden.has(m.name));
+      const before = new Set([...$("graph").querySelectorAll("g[data-member]")].map(g => g.dataset.member));
+      const flights = playing ? [playing] : liveBatch;
+      liveBatch = [];
+      const moving = !matchMedia("(prefers-reduced-motion: reduce)").matches;
       const edges = d.edges.slice();
       if (d.directives?.length)
         edges.push({ author: "you", target: "coordinator", weight: d.directives.length, relay: true });
       if (hasUser(d))
         roster.push({ name: "you" });
+      for (const name of graphLabels.keys()) roster.push({name,external:true});
       if (!roster.some(m => m.name === selected)) selected = "coordinator";
       const n = roster.length - 1;
-      const w = Math.max(300, $("graph").clientWidth, n * 54);
-      const h = Math.max(300, Math.min(Math.max(380, w * .72), $("graph").clientHeight), n * 30);
+      const w = Math.max(260, $("graph").clientWidth, n * 36);
+      // Opening export options must not resize the projected scene and invalidate its own GIF.
+      const h = Math.max(300, Math.min(540, w * .86), n * 46, Math.min(442,n * 75));
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       svg.setAttribute("viewBox", "0 0 " + w + " " + h);
       function shape(parent, tag, attrs) {
@@ -1669,64 +2988,113 @@
       }
       const marker = shape(svg, "marker", {
         id: "arrow",
-        viewBox: "0 0 10 10",
-        refX: 9,
-        refY: 5,
-        markerWidth: 5,
-        markerHeight: 5,
+        markerUnits: "userSpaceOnUse",
+        viewBox: "0 0 7 6",
+        refX: 7,
+        refY: 3,
+        markerWidth: 7,
+        markerHeight: 6,
         orient: "auto-start-reverse",
       });
-      shape(marker, "path", { d: "M0 0L10 5L0 10Z", fill: "var(--brand)" });
+      shape(marker, "path", { d: "M0 0L7 3L0 6L1 3Z", fill: "var(--brand)" });
+      const wide=w>=640;
+      const slots=ringSlots(roster,edges);
+      const ry=h/2-(wide ? 45 : 62);
+      const rx=wide ? Math.min(w/2-112,ry*1.405) : w/2-Math.max(48,w*.15);
       const pos = new Map(
         roster.map(({ name }, i) => {
+          // A triangle keeps worker-to-worker paths clear of the coordinator.
+          if (n === 1) return [name, [w*(i ? .74 : .26), h/2]];
+          if (n === 2) return [name, i ? [w*(i === 1 ? .76 : .24),h*.7] : [w/2,h*.3]];
           if (!i) return [name, [w / 2, h / 2]];
-          const a = (i - 1) * 2 * Math.PI / n + (n === 2 ? Math.PI / 4 : 0);
-          return [name, [w / 2 + (w / 2 - Math.min(102,w*.15)) * Math.cos(a),
-            h / 2 + (h / 2 - 62) * Math.sin(a)]];
+          const a=(slots.get(name)-(n%2 ? .25 : (n/4+.5)%1))*2*Math.PI/n;
+          return [name,[w/2+rx*Math.cos(a),h/2+ry*Math.sin(a)]];
         }),
       );
-      const other = [];
-      for (const { author, target, weight, relay = false } of edges) {
-        const route = (relay ? relayRoute() : mailName(author) + " → " + mailName(target)) + " × " + weight;
-        if (!pos.has(target) || !pos.has(author)) {
-          other.push(el("p", route));
-          continue;
+      // Resolve overlaps in display coordinates only. A saved position may
+      // be valid on a wide screen but land on a neighbour after resizing.
+      for (const [name,[x,y]] of positions) if (pos.has(name)) {
+        const peers=[...pos].filter(([other])=>other!==name);
+        const clamp=(value,max)=>Math.max(48,Math.min(max-48,value));
+        let best, clearance=-1;
+        for (let i=0;i<120;i++) {
+          const a=i*2.4, radius=12*Math.sqrt(i);
+          const px=clamp(x*w+radius*Math.cos(a),w),py=clamp(y*h+radius*Math.sin(a),h);
+          const gap=Math.min(...peers.map(([,p])=>Math.hypot(px-p[0],py-p[1])));
+          if (gap>clearance) { best=[px,py]; clearance=gap; }
+          if (gap>=86) break;
         }
+        pos.set(name,best);
+      }
+      const geometry=buildGeometry(roster,edges.filter(e=>pos.has(e.author) && pos.has(e.target)),pos,w,h,slots);
+      prepareScene(w,h,pos,geometry);
+      // Paint the ring first so the arrow stays readable at the exact node boundary.
+      const litMarker=marker.cloneNode(true);
+      litMarker.id="receivingArrow";
+      litMarker.setAttribute("overflow","visible");
+      litMarker.firstChild.setAttribute("stroke","var(--bg)");
+      litMarker.firstChild.setAttribute("stroke-linejoin","round");
+      litMarker.firstChild.setAttribute("stroke-width","2.5");
+      litMarker.firstChild.setAttribute("paint-order","stroke");
+      svg.append(litMarker);
+      for (const name of new Set(flights.map(f=>f.target))) {
+        if (!pos.has(name)) continue;
+        const [cx,cy]=pos.get(name);
+        const ring=shape(svg,"circle",{class:"receiving",cx,cy,r:nodeRadius(name)+4,
+          stroke:"var(--brand)",fill:"none","stroke-width":2,"pointer-events":"none"});
+        if (!playing) shape(ring,"set",{attributeName:"visibility",to:"hidden",begin:"2.6s",fill:"freeze"});
+      }
+      const other = [];
+      function openPair(author,target) {
+        const pair = [author,target];
+        const seq = events.find(e => !e.relay && pair.includes(e.author) && pair.includes(e.target))?.seq;
+        window.openMail?.({pair,seq});
+      }
+      for (const { author, target, weight, relay = false } of edges) {
+        if (hidden.has(author) || hidden.has(target)) continue;
+        const route = (relay ? relayRoute() : mailName(author) + " → " + mailName(target)) + " × " + weight;
+        if (graphLabels.has(author) || graphLabels.has(target)) {
+          const compact=name=>name.length>24 ? graphName(name) : mailName(name);
+          other.push({author,target,weight,from:compact(author),to:compact(target)});
+        }
+        const lineTitle = relay ? route : graphName(author)+" → "+graphName(target)+" × "+weight;
         if (author === target) continue;
-        const [x, y] = pos.get(author),
-          [u, v] = pos.get(target),
-          dist = Math.hypot(u - x, v - y),
-          dx = (u - x) / dist,
-          dy = (v - y) / dist,
-          // Keep the relay arrow separate even with real mail in both directions.
-          bend = relay ? -40 : 28,
-          shift = relay ? -8 : 0;
+        const strength=Math.min(1,Math.log2(Math.max(1,weight))/3);
+        const associated=graphSelection && [author,target].includes(selected);
+        const current = playing && author === playing.author && target === playing.target && relay === !!playing.relay;
         const line = shape(svg, "path", {
           class: relay ? "route relay" : "route",
           "stroke-dasharray": relay ? "5 4" : "none",
-          role: "img",
-          "aria-label": relay ? route + " · " + t("unverified") : route,
-          d:
-            "M" +
-            (x + dx * 25 - dy * shift) +
-            " " +
-            (y + dy * 25 + dx * shift) +
-            " Q" +
-            ((x + u) / 2 - dy * bend) +
-            " " +
-            ((y + v) / 2 + dx * bend) +
-            " " +
-            (u - dx * 26 - dy * shift) +
-            " " +
-            (v - dy * 26 + dx * shift),
+          tabindex: 0, role: "button",
+          "aria-label": relay ? route + " · " + t("unverified") : lineTitle,
+          d: geometry.paths.get(routeKey({author,target,relay})),
           stroke: "var(--brand)",
           fill: "none",
-          "marker-end": "url(#arrow)",
-          "stroke-width": Math.min(5, 1.6 + Math.log(weight)),
-          opacity: playing ? (author === playing.author && target === playing.target && relay === !!playing.relay ? 1 : .09)
-            : [author,target].includes(selected) ? .54 : .19,
+          "marker-end": current || flights.some(e=>e.target===target && e.author===author && !!e.relay===relay)
+            ? "url(#receivingArrow)" : "url(#arrow)",
+          "stroke-width": current ? 1.95 : 1 + .55*strength,
+          opacity: playing ? (current ? 1 : .28+.13*strength)
+            : graphSelection ? (associated ? .76+.19*strength : .32+.13*strength)
+            : .27+.39*strength,
         });
-        shape(line, "title", {}).textContent = route;
+        shape(line, "title", {}).textContent = lineTitle;
+        const hit = shape(svg,"path",{d:line.getAttribute("d"),class:"hit"});
+        svg.insertBefore(hit,line);
+        line.onclick = hit.onclick = () => {
+          if (!relay) return openPair(author,target);
+          $("relays").open = true;
+          $("relayList").focus();
+        };
+        line.onkeydown = e => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); line.onclick(); }
+        };
+        if (moving && (!playing || replayTimer)) flights.forEach((e,i) => {
+          if (author !== e.author || target !== e.target || relay !== !!e.relay) return;
+          const dot = shape(svg,"circle",{class:"flight",r:3.25,visibility:"hidden"});
+          const begin = i*.15+"s", dur = (playing ? Math.min(650,delay()*.8) : 640)+"ms";
+          shape(dot,"set",{attributeName:"visibility",to:"visible",begin,dur});
+          shape(dot,"animateMotion",{path:line.getAttribute("d"),begin,dur,calcMode:"paced"});
+        });
       }
       const focused = document.activeElement;
       const graphFocus = $("graph").contains(focused);
@@ -1738,16 +3106,25 @@
         const g = shape(svg, "g", {
           tabindex: 0,
           role: "button",
-          "aria-label": mailName(m.name),
+          "aria-label": graphName(m.name),
           "aria-pressed": active,
           "data-member": m.name,
           transform: "translate(" + x + " " + y + ")",
         });
-        shape(g, "title", {}).textContent = mailName(m.name);
+        const display = graphName(m.name);
+        shape(g, "title", {}).textContent = display;
+        if (m.external) {
+          g.classList.add("external");
+          g.setAttribute("role","img");
+          g.setAttribute("aria-description",t("readOnlyNode"));
+          g.removeAttribute("aria-pressed");
+          g.removeAttribute("tabindex");
+        }
         const lead = m.name === "coordinator";
         if (lead) g.classList.add("lead");
+        if (before.size && !before.has(m.name)) g.classList.add("arrival");
         const lit = playing ? [playing.author,playing.target].includes(m.name) : active && graphSelection;
-        shape(g,"circle",{class:"node",r:lead?22:18,stroke:lit?"var(--brand)":"none",
+        shape(g,"circle",{class:"node",r:nodeRadius(m.name),stroke:lit?"var(--brand)":"none",
           "stroke-width":2.5,fill:lead?"var(--fg)":"var(--mid)"});
         if (m.name === "you") {
           const icon = userIcon(22);
@@ -1756,19 +3133,31 @@
           g.append(icon);
         } else {
           shape(g,"text",{"text-anchor":"middle",class:"initial",y:5}).textContent =
-            mailName(m.name).replace(/^@/,"").slice(0,1).toUpperCase();
+            display.replace(/^@/,"").slice(0,1).toUpperCase();
         }
-        const side = w > 540 && Math.abs(y-h/2) < 15;
-        const label = shape(g,"text",{class:"label","text-anchor":side ? (x>w/2?"start":"end"):"middle",
-          x:side?(x>w/2?26:-28):0,y:side?4:y<h/2?-27:37});
-        label.textContent = m.name.length > 12 ? m.name.slice(0,5)+"…"+m.name.slice(-4)
-          : m.name === "you" ? mailName(m.name) : m.name;
+        const label=geometry.labels.get(m.name);
+        shape(g,"text",{class:"label","text-anchor":"middle",x:label.x,y:label.y}).textContent=label.text;
+        if (m.external) {
+          if (!lit) g.querySelector(".node").setAttribute("stroke","var(--quiet)");
+          continue;
+        }
         if (m.report) {
-          shape(g,"circle",{cx:14,cy:13,r:6,fill:"var(--fg)",stroke:"var(--bg)","stroke-width":2});
-          shape(g,"path",{d:m.report==="done"?"M11 13l2 2 4-4":m.report==="blocked"?"M14 10v4m0 1v1":"M12 13h4",
+          const shift=15*geometry.badges.get(m.name);
+          shape(g,"circle",{cx:shift,cy:13,r:5,fill:"var(--fg)",stroke:"var(--bg)","stroke-width":2});
+          shape(g,"path",{transform:"translate("+(shift-14)+" 0)",d:m.report==="done"?"M11 13l2 2 4-4":m.report==="blocked"?"M14 10v4m0 1v1":"M12 13h4",
             stroke:"var(--bg)",fill:"none","stroke-width":1.5});
         }
-        g.onclick = () => select(m.name);
+        if (m.state === "working" && m.presence === "online") {
+          const signal = shape(g,"circle",{class:"signal",cx:15*geometry.badges.get(m.name),cy:-13,r:4.5});
+          shape(signal,"title",{}).textContent = t("working");
+          g.setAttribute("aria-description",t("working"));
+        }
+        g.onpointerdown = e => {
+          if (!e.isPrimary || e.button !== 0) return;
+          drag = {pointer:e.pointerId,name:m.name,x:e.clientX,y:e.clientY};
+          $("graph").setPointerCapture(e.pointerId);
+        };
+        g.onclick = e => { if (!e.detail) select(m.name); };
         g.onkeydown = (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -1778,15 +3167,8 @@
       }
       svg.style.width = w + "px";
       $("graph").replaceChildren(svg);
-      const open = $("routes").firstChild?.open;
-      $("routes").replaceChildren();
-      if (other.length) {
-        const routes = el("details");
-        routes.open = open;
-        routes.append(el("summary", t("outside", other.length)), ...other);
-        $("routes").append(routes);
-      }
-      if (graphFocus)
+      renderRoutes(other,openPair);
+      if (graphFocus && focusName)
         [...svg.querySelectorAll("g")].find(e => e.dataset.member === focusName)?.focus({preventScroll:true});
 
     }
@@ -1805,7 +3187,13 @@
       return data?.members.find(m => canReceive(m) && m.address === $("recipient").value);
     }
     function updateSend() {
-      $("recipient").disabled = !!sending || !data?.members.some(canReceive);
+      if (recipient()) mailJump = null;
+      const readOnly = !data?.members.some(canReceive);
+      $("recipient").disabled = !!sending || readOnly;
+      $("form").toggleAttribute("data-readonly", readOnly);
+      $("body").readOnly = readOnly;
+      $("body").parentElement.hidden = readOnly && !$("body").value;
+      $("mailDraft").hidden = !readOnly || !$("body").value;
       for (const control of document.querySelectorAll(".choose")) control.disabled = !!sending;
       $("send").disabled = !!sending || !recipient() || !$("body").value.trim();
     }
@@ -1815,6 +3203,7 @@
       input.style.height = input.scrollHeight + "px";
     }
     $("recipient").onchange = () => {
+      mailJump = null;
       $("recipientNotice").hidden = true;
       updateSend();
     };
@@ -1824,10 +3213,32 @@
       return data.members.some(m => m.name === name) ? "@" + name : name;
     }
     const mailMember = $("mailMember"), mailTag = $("mailTag"), mailSearch = $("mailSearch");
-    let loadedMail, paging;
+    const mailTask = $("mailTask"), mailPeers = $("mailPeers");
+    const mailTypes = ["assignment", "collaboration", "question", "decision", "done", "blocked", "review", "fix", "approval", "other"];
+    function mailLabel(key) {
+      const extra = { collaboration: "mailCollaboration", review: "mailReview", fix: "mailFix" };
+      return Object.hasOwn(extra, key) ? t(extra[key]) : tagLabel(key);
+    }
+    let loadedMail, paging, mailPair, mailContext, mailJump, mailExcerpt;
+    function clearMailFilters() {
+      mailPair = mailContext = mailJump = mailExcerpt = null;
+      mailSearch.value = mailMember.value = mailTag.value = mailTask.value = "";
+      mailPeers.checked = false;
+    }
+    function showMailOptions(open) {
+      $("mailOptions").hidden = !open;
+      $("mailToggle").setAttribute("aria-expanded", String(open));
+    }
+    $("mailToggle").onclick = () => {
+      rememberPosition();
+      showMailOptions($("mailOptions").hidden);
+      restorePosition();
+    };
     function resetMail() {
+      showMailOptions(false);
       loadedMail = paging = null;
-      mailSearch.value = mailMember.value = mailTag.value = "";
+      clearMailFilters();
+      $("mailScope").replaceChildren();
       $("older").disabled = false;
     }
     function filterOptions(control, label, values, format) {
@@ -1836,13 +3247,16 @@
       if (values.includes(selected)) control.value = selected;
     }
     function updateMail(d) {
-      filterOptions(mailMember, "allMembers", [...d.members.map(m => m.name), "you"], mailName);
-      filterOptions(mailTag, "allTags", ["assignment", "done", "blocked", "decision", "approval", "question", "other"], tagLabel);
-      // Retain explicitly requested pages only while the rolling window still overlaps.
+      const participants = new Map((d.participants || []).map(p => [p.name, p.label]));
+      const names = new Set([...d.members.map(m => m.name), ...participants.keys(), "you"]);
+      filterOptions(mailMember, "allMembers", [...names], name =>
+        name === "you" || d.members.some(m => m.name === name) ? mailName(name) : participants.get(name));
+      filterOptions(mailTag, "allTags", mailTypes, mailLabel);
+      // Preserve pages across polling only while the same history window overlaps.
       if (loadedMail) {
         const head = d.posts[0];
         const overlap = head && loadedMail.posts.findIndex(p => p.id === head.id && p.seq === head.seq);
-        if (!head || overlap < 0 || !d.historyComplete || !d.hasMore) loadedMail = null;
+        if (!head || overlap < 0 || d.historyComplete !== loadedMail.historyComplete || !d.hasMore) loadedMail = null;
         else {
           loadedMail.posts.splice(overlap, loadedMail.posts.length - overlap, ...d.posts);
           loadedMail.directives = loadedMail.directives.filter(entry => entry.seq < head.seq)
@@ -1851,85 +3265,303 @@
       }
       renderMail();
     }
-    $("older").onclick = () => guard(async () => {
+    async function loadOlderMail() {
       const source = loadedMail || data;
-      const before = source.posts[0].seq;
+      if (paging || !source?.hasMore || !source.posts.length) return false;
+      const { seq: before, id: first } = source.posts[0];
       const ticket = paging = {};
       $("older").disabled = true;
       try {
         const page = await rpc("older", { before });
-        if (ticket !== paging) return;
+        if (ticket !== paging) return false;
         const current = loadedMail || data;
-        if (current.posts[0]?.id !== source.posts[0].id || current.historyComplete !== source.historyComplete) return;
+        if (current.posts[0]?.id !== first || current.historyComplete !== source.historyComplete) return false;
+        const ids = new Set(current.posts.map(p => p.id));
+        const seqs = new Set();
+        const earlier = page.posts.filter(p => {
+          if (!(p.seq < before) || ids.has(p.id) || seqs.has(p.seq)) return false;
+          ids.add(p.id);
+          seqs.add(p.seq);
+          return true;
+        }).sort((a,b) => a.seq - b.seq);
+        if (!earlier.length && page.hasMore) throw Error(t("mailStalled"));
         rememberPosition();
+        const top = $("posts").getBoundingClientRect().top;
         loadedMail = {
-          posts: page.posts.concat(current.posts),
-          directives: page.directives.concat(current.directives.filter(entry => entry.seq >= before)),
+          posts: earlier.concat(current.posts),
+          directives: page.directives.filter(entry => seqs.has(entry.seq))
+            .concat(current.directives.filter(entry => entry.seq >= before)),
           hasMore: page.hasMore,
           historyComplete: current.historyComplete,
         };
         renderMail();
+        // The last page removes the loading controls. Keep the reading line in place.
+        if (scrollMark) scrollMark.offset += top - $("posts").getBoundingClientRect().top;
         restorePosition();
+        return earlier.length > 0;
       } finally {
         if (ticket === paging) {
           paging = null;
           $("older").disabled = false;
         }
       }
-    });
+    }
+    $("older").onclick = () => guard(loadOlderMail);
     function filterMail() {
-      scrollMark = null;
+      mailJump = mailContext = mailExcerpt = scrollMark = null;
       renderMail();
       restorePosition();
     }
-    mailMember.onchange = mailTag.onchange = filterMail;
+    $("mailReset").onclick = () => { clearMailFilters(); filterMail(); };
+    mailMember.onchange = mailTag.onchange = mailTask.onchange = mailPeers.onchange = filterMail;
     mailSearch.oninput = event => { if (!event.isComposing) filterMail(); };
     mailSearch.oncompositionend = filterMail;
+    function mailSender(p) {
+      return p.author !== "you" && p.replyTo && data.members.find(m =>
+        canReceive(m) && m.name === p.author && m.address === p.replyTo);
+    }
+    function selectMailRecipient(member) {
+      if (sending) return;
+      mailJump = null;
+      $("recipient").value = member?.address || "";
+      $("recipientNotice").hidden = !!member;
+      updateSend();
+    }
+    function centerMail(seq) {
+      const card = [...$("posts").querySelectorAll("[data-seq]")].find(node => node.dataset.seq === String(seq));
+      if (!card) return false;
+      card.scrollIntoView({ block: "center" });
+      rememberPosition();
+      return true;
+    }
+    function toggleMailContext(seq) {
+      mailJump = null;
+      mailExcerpt = null;
+      mailContext = mailContext ? null : seq;
+      renderMail();
+      if (!centerMail(seq)) {
+        scrollMark = null;
+        restorePosition();
+      }
+    }
+    // Called by the graph or attention list after detail() has bound the Run.
+    window.openMail = ({pair, seq, name}) => guard(async () => {
+      if (!data || guide || (!split && data.id !== id)) return;
+      clearMailFilters();
+      if (pair) mailPair = pair;
+      else if (name && !seq) mailMember.value = name;
+      showTab("board");
+      filterMail();
+      if (!pair) {
+        selectMailRecipient(!seq && data.members.find(m => m.name === name && canReceive(m)));
+        if (seq) $("recipientNotice").hidden = true;
+      }
+      if (!seq) return;
+      const jump = mailJump = {};
+      // An alert may be far outside the graph window. Keep its 40-message
+      // excerpt separate so a gap never masquerades as contiguous history.
+      if (!pair && (loadedMail || data).posts[0]?.seq > seq) {
+        const page = await rpc("older", { before: seq + 20 });
+        if (jump !== mailJump || activeTab !== "board" || guide) return;
+        if (!page.posts.some(p => p.seq === seq)) throw Error(t("mailMissing", seq));
+        mailExcerpt = page;
+      }
+      // Bound automatic fetches to the graph window. Older history stays opt-in.
+      for (let i = 0; pair && i < 4 && (loadedMail || data).posts[0]?.seq > seq; i++) {
+        const advanced = await loadOlderMail();
+        if (jump !== mailJump || activeTab !== "board" || guide) return;
+        if (!advanced) break;
+      }
+      const post = (mailExcerpt || loadedMail || data).posts.find(p => p.seq === seq);
+      if (!post) throw Error(t("mailMissing", seq));
+      if (!pair) {
+        mailContext = seq;
+        renderMail();
+        selectMailRecipient(post.author === name && mailSender(post));
+      }
+      mailJump = null;
+      if (!centerMail(seq)) throw Error(t("mailMissing", seq));
+    });
+    // Short labels are searchable, but routing always uses the original endpoints.
+    function mailRoute(author, target, labels) {
+      const route = el("b");
+      for (const name of [author, target]) {
+        const tail = !!route.firstChild;
+        const part = tail ? el("span"," → ") : route;
+        const full = mailName(name);
+        if (name.startsWith("term_") && name.length > 20 && full === name && labels.has(name) && labels.get(name) !== name) {
+          const address = el("span", full, "mailFull");
+          address.hidden = true;
+          const toggle = button(labels.get(name), () => {
+            address.hidden = !address.hidden;
+            toggle.setAttribute("aria-expanded", String(!address.hidden));
+          }, "mailAddress");
+          toggle.title = full;
+          toggle.setAttribute("aria-expanded", "false");
+          part.append(toggle, address);
+        } else part.append(full);
+        if (tail) route.append(part);
+      }
+      return route;
+    }
     function renderMail() {
-      const { posts, directives, hasMore } = loadedMail || data;
+      const { posts, directives, hasMore } = mailExcerpt || loadedMail || data;
       const linked = new Map(directives.map(entry => [entry.seq, entry]));
+      const tasks = [...new Set(posts.map(p => p.taskId).filter(Boolean))].sort((a,b) => a-b);
+      filterOptions(mailTask, "mailTasks", tasks.map(String), key => t("mailTask", key));
       const member = mailMember.value, tag = mailTag.value, query = mailSearch.value.trim().toLowerCase();
+      const active = [member, tag, mailTask.value, mailPeers.checked, mailPair].filter(Boolean).length;
+      const filtered = active || query;
+      $("mailActive").hidden = !active;
+      $("mailActive").textContent = String(active);
+      $("mailToggle").toggleAttribute("data-active", !!active);
+      const labels = new Map([...(data.participants || []), ...(data.graphNodes || [])].map(node => [node.name, node.label]));
+      const used = new Set(labels.values());
+      for (const p of posts) {
+        for (const name of [p.author, p.deliveries[0].target]) {
+          if (!name.startsWith("term_") || labels.has(name)) continue;
+          let suffix = 6;
+          while (suffix < name.length && used.has("…" + name.slice(-suffix))) suffix++;
+          const label = "…" + name.slice(-suffix);
+          used.add(label);
+          labels.set(name, label);
+        }
+      }
+      if (mailContext && !posts.some(p => p.seq === mailContext)) mailContext = null;
+      $("mailFilters").hidden = !!mailContext;
+      const scope = $("mailScope");
+      scope.replaceChildren();
+      if (mailContext) {
+        const seq = mailContext;
+        scope.append(t("mailAround", seq), button(t("mailReturn"), () => toggleMailContext(seq)));
+      } else if (mailPair) {
+        scope.append(mailPair.map(name =>
+          name.startsWith("term_") && name.length > 20 && labels.has(name) ? labels.get(name) : mailName(name)
+        ).join(" ↔ "));
+      }
+      $("mailReset").hidden = !filtered || !!mailContext;
       const root = $("posts");
       root.replaceChildren();
-      $("older").hidden = !hasMore;
+      $("older").hidden = !!mailExcerpt || !hasMore || !posts.length;
       let matches = 0;
       for (const p of posts) {
         const delivery = p.deliveries[0];
         const relay = linked.get(p.seq);
-        if (member && p.author !== member && delivery.target !== member) continue;
-        if (tag && p.tag !== tag) continue;
+        const category = mailTypes.includes(p.category) ? p.category : mailTypes.includes(p.tag) ? p.tag : "other";
         const route = mailName(p.author) + " → " + mailName(delivery.target);
-        if (query && ![route, "#" + p.seq, p.subject, p.body, relay?.summary].some(s => s?.toLowerCase().includes(query))) continue;
+        if (!mailContext) {
+          if (mailPair && !(p.author === mailPair[0] && delivery.target === mailPair[1] ||
+              p.author === mailPair[1] && delivery.target === mailPair[0])) continue;
+          if (member && p.author !== member && delivery.target !== member) continue;
+          if (mailPeers.checked && !p.peer) continue;
+          if (mailTask.value && String(p.taskId) !== mailTask.value) continue;
+          if (tag && category !== tag) continue;
+          if (query && ![route, labels.get(p.author), labels.get(delivery.target), "#" + p.seq, p.subject, p.body, relay?.summary].some(s => s?.toLowerCase().includes(query))) continue;
+        }
         matches++;
-        if (relay) root.append(relayEvent(relay));
+        if (relay && (mailContext || (!mailPeers.checked && !mailPair))) root.append(relayEvent(relay));
         const card = el("article");
         card.dataset.event = "mail:" + p.seq;
         card.dataset.seq = p.seq;
+        if (p.seq === mailContext) card.className = "mailFocus";
         const content = el("div",undefined,"grow");
-        const info = el("div",undefined,"row");
-        info.append(el("b", route), el("span", tagLabel(p.tag), "tag " + p.tag),
+        const info = el("div",undefined,"row mailMeta");
+        info.append(el("span", mailLabel(category), "tag " + category),
           el("time",time(p.created) + " · " + stateLabel(delivery.state)),
           el("small","#" + p.seq,"seq"));
-        content.append(info);
+        content.append(mailRoute(p.author, delivery.target, labels), info);
         if (p.subject) content.append(el("p",p.subject,"dim"));
-        content.append(el("p",p.body));
+        content.append(el("p",p.body,"mailBody"));
+        if (p.truncated) content.append(el("small", t("mailTruncated"), "warn"));
+        const actions = el("div", undefined, "row mailActions");
+        if (p.taskId && mailExcerpt) actions.append(el("small", t("mailTask", p.taskId)));
+        if (p.taskId && !mailExcerpt) actions.append(button(t("mailTask",p.taskId), () => {
+          clearMailFilters();
+          mailTask.value = String(p.taskId);
+          filterMail();
+        }));
+        if (!mailContext) actions.append(button(t("mailContext"), () => toggleMailContext(p.seq)));
+        if (mailSender(p)) {
+          const reply = button(t("mailReply",mailName(p.author)), () => {
+            selectMailRecipient(mailSender(p));
+            $("body").focus();
+          }, "choose");
+          reply.disabled = !!sending;
+          actions.append(reply);
+        }
+        content.append(actions);
         card.append(face(p.author),content);
         root.append(card);
       }
-      $("count").textContent = !posts.length ? "" : member || tag || query ? t("filtered", matches + "/" + posts.length)
-        : t(posts.length === 1 ? "singleLoaded" : "loaded", posts.length);
-      if (!matches) root.append(el("p", t(posts.length ? "noMailMatches" : "noMail"), "dim"));
+      const count = !posts.length ? "" : filtered && !mailContext ? t("filtered", matches + "/" + posts.length)
+        : posts.length === data.count && !hasMore ? "" : t(posts.length === 1 ? "singleLoaded" : "loaded", posts.length);
+      $("count").textContent = [count, !data.historyComplete && t("mailPartial")].filter(Boolean).join(" · ");
+      if (!matches) root.append(el("p", t(posts.length ? "noMailMatches" : data.members.some(canReceive) ? "noMail" : "mailEmpty"), "dim"));
     }
+    // A write can outlive navigation. Only a view started after it settles confirms the setting.
+    const patrolWrites = new Map();
+    function patrolReady() {
+      const lead = data?.members[0];
+      return canReceive(lead) && lead.name === "coordinator" && lead.address === "run:" + id && !data.errors?.length &&
+        ["working", "waiting", "blocked", "done"].includes(lead.state);
+    }
+    function renderPatrol() {
+      const prefs = data?.patrol, write = patrolWrites.get(id);
+      const online = patrolReady();
+      const unknown = prefs?.unavailable || typeof prefs?.enabled !== "boolean";
+      const blocked = !online || !data?.historyComplete || prefs?.archived;
+      const enabled = prefs?.enabled === true;
+      $("patrol").hidden = split || !prefs || (!enabled && !unknown && blocked && !write);
+      if ($("patrol").hidden) return;
+      const state = write ? (write.done ? "patrolChecking" : "patrolSaving")
+        : unknown ? "patrolUnavailable" : !enabled ? "patrolOff"
+        : prefs.archived ? "patrolArchived" : !data.historyComplete ? "patrolIncomplete"
+        : !online ? "patrolOffline" : prefs.paused ? "patrolPaused" : "patrolOn";
+      $("patrolTitle").textContent = t(state);
+      $("patrolSwitch").hidden = unknown;
+      $("patrolDisable").hidden = !unknown;
+      $("patrolDisable").disabled = !!write;
+      $("patrolEnabled").checked = enabled;
+      $("patrolEnabled").disabled = !!write || unknown || (!enabled && blocked);
+    }
+    async function setPatrol(enabled) {
+      const run = id, lead = data?.members[0], prefs = data?.patrol;
+      if (split || guide || !run || data?.id !== run || !prefs || patrolWrites.has(run)) return;
+      if (enabled && (prefs.enabled !== false || prefs.unavailable || prefs.archived ||
+          !data.historyComplete || !patrolReady())) return renderPatrol();
+      const write = { enabled, done: false };
+      patrolWrites.set(run, write);
+      $("patrolError").textContent = "";
+      renderPatrol();
+      try {
+        const result = await rpc("patrol", { id: run, enabled, ...(enabled && { binding: lead.binding }) });
+        write.failed = result !== enabled;
+      } catch {
+        write.failed = true;
+      }
+      write.done = true;
+      if (id !== run || guide) {
+        patrolWrites.delete(run);
+        return;
+      }
+      renderPatrol();
+      previous = "";
+      if (loading === epoch) queuedRefresh = epoch;
+      else refresh();
+    }
+    $("patrolEnabled").onchange = e => setPatrol(e.target.checked);
+    $("patrolDisable").onclick = () => setPatrol(false);
     function detail(d) {
       if (split ? data && d.id !== data.id : d.id !== id) throw Error(t("mismatch"));
       rememberPosition();
       const prior = recipient();
       // A shifted window, or a formerly active task retiring beyond it, invalidates earlier pages.
-      if (!taskPages || d.tasksBefore !== data.tasksBefore ||
+      if (!taskPages || d.historyComplete === false || d.tasksBefore !== data.tasksBefore ||
           (d.tasksBefore && d.tasks.length !== data.tasks.length)) {
         taskPages = { tasks: [], before: d.tasksBefore };
       }
       data = d;
+      renderPatrol();
       const options = d.members.map(m => {
         const option = new Option("@" + m.name + " · " + (canReceive(m) ? m.address : stateLabel(m.presence)), m.address);
         option.disabled = !canReceive(m);
@@ -1938,7 +3570,10 @@
       const prompt = d.members.some(canReceive) ? "choose" : "noRecipient";
       const availability = $("availability");
       availability.hidden = canReceive(d.members[0]);
+      availability.toggleAttribute("data-unbound",!d.members.some(canReceive) &&
+        (d.coordinatorUnbound || d.members[0]?.presence === "unbound"));
       availability.textContent = availability.hidden ? "" : t(prompt === "choose" ? "partialLive"
+        : d.members[0]?.presence === "unbound" ? "unboundHint"
         : d.members.every(m => m.presence === "offline") ? "historyOnly" : "unknownHint");
       $("recipient").replaceChildren(new Option(t(prompt), ""), ...options);
       if (prior) {
@@ -1949,10 +3584,10 @@
       $("recipientNotice").textContent = t("reselect");
       $("title").textContent = d.title;
       $("run").textContent = d.id;
-      $("meta").textContent = [runCounts(d), t("started", time(d.created))].join(" · ");
+      $("meta").textContent = [runCounts(d, availability.hasAttribute("data-unbound")), t("started", time(d.created))].join(" · ");
       $("detailError").textContent = (d.errors || []).join(" ");
       const directives = d.directives || [];
-      if (playing?.relay && !directives.some(entry => entry.id === playing.id)) stopReplay();
+      syncGraph(d);
       relayDetails(directives);
       $("replay").disabled = !d.replay?.length && !directives.length;
       const selection = d.members.find(m => m.name === selected) || (selected === "you" && hasUser(d) && {name:"you"});
@@ -1964,20 +3599,28 @@
       $("detail").style.visibility = "";
       $("detail").inert = false;
       $("split").disabled = !canReceive(d.members[0]) || $("split").hasAttribute("aria-busy");
-      $("split").title = canReceive(d.members[0]) ? "" : t("splitHint");
+      $("split").title = canReceive(d.members[0]) ? t("split") : t("splitHint");
       updateSend();
     }
-    let sending = null, refreshAfterSend = -1;
+    let sending = null, queuedRefresh = -1;
     async function refresh() {
       if (guide || loading === epoch) return;
       const ticket = epoch;
       loading = ticket;
       const version = listVersion;
+      const check = patrolWrites.get(id);
+      const confirming = check?.done;
       try {
         const value = await rpc(id ? "view" : "list");
         if (ticket !== epoch || version !== listVersion) return;
+        if (check !== patrolWrites.get(id) || check?.done !== confirming) return;
+        if (confirming) {
+          patrolWrites.delete(id);
+          if (check.failed || value?.patrol?.enabled !== check.enabled)
+            $("patrolError").textContent = t("patrolFailed");
+        }
         const s = JSON.stringify(value);
-        if (previous !== s) {
+        if (confirming || previous !== s) {
           if (id) detail(value);
           else home(value);
           previous = s;
@@ -1985,19 +3628,27 @@
         $("notice").textContent = "";
       } catch (e) {
         if (ticket !== epoch) return;
-        if (data && previous !== "failed") {
+        if (confirming) {
+          patrolWrites.delete(id);
+          $("patrolError").textContent = t("patrolFailed");
+        }
+        if (data && (confirming || previous !== "failed")) {
           // Keep history and drafts, but never act on a stale snapshot. Re-render even
           // if the first successful refresh returns exactly the pre-failure data.
           previous = "failed";
-          detail({ ...data, workspace: null, members: data.members.map(m => ({
+          detail({ ...data, workspace: null, patrol: data.patrol && { unavailable: true }, members: data.members.map(m => ({
             ...m, presence: "unknown", binding: null, state: "unknown",
           })) });
+        }
+        if (!id) {
+          previous = "failed";
+          home(directoryRows.map(row => ({ ...row, alerts: [{kind: "unknown"}] })));
         }
         report(split ? t("lost") : e);
       } finally {
         if (ticket === loading) loading = -1;
-        if (ticket === refreshAfterSend && ticket === epoch) {
-          refreshAfterSend = -1;
+        if (ticket === queuedRefresh && ticket === epoch) {
+          queuedRefresh = -1;
           refresh();
         }
       }
@@ -2040,6 +3691,7 @@
       const member = recipient();
       if (!body || !member || $("detail").inert || sending) return;
       rememberPosition();
+      mailJump = null;
       const ticket = { name: member.name, version: languageVersion };
       sending = ticket;
       updateSend();
@@ -2053,7 +3705,7 @@
         if (!receipt.messageId) throw Error(t("unconfirmed"));
         if ($("body").value.trim() === body) { $("body").value = ""; fitBody(); }
         status.textContent = t("sent", member.name);
-        if (loading === epoch) refreshAfterSend = epoch;
+        if (loading === epoch) queuedRefresh = epoch;
         else refresh();
       } catch (e) {
         if (ticket === sending) {

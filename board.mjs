@@ -4,6 +4,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { inspectRun } from "./patrol.mjs";
 
 // Stable native mail protocol, independent of the agent-swarm Skill invocation.
 const prefix = "[orca-swarm] ";
@@ -40,6 +41,7 @@ const strings = {
     cursor: "Orca returned a repeated page cursor.",
     recipient: "Select a recipient registered in this Run.",
     offline: "This member is offline. History is still available.",
+    unbound: "The coordinator terminal is unbound. History is still available.",
     unknown: "Could not verify the live session. Refresh and try again.",
     changed: "The session binding changed. Refresh and select the member again.",
     length: "Enter a message of 1 to 4,000 characters.",
@@ -71,6 +73,7 @@ const strings = {
     cursor: "Orca 返回重复的分页游标",
     recipient: "请选择当前 Run 中已登记的收件人",
     offline: "成员已离线，仍可查看历史。",
+    unbound: "主控终端已解绑，仍可查看历史。",
     unknown: "无法核实实时会话，请刷新后重试。",
     changed: "会话绑定已变化，请刷新后重新选择成员。",
     length: "请输入 1 至 4000 个字符",
@@ -230,20 +233,23 @@ function snippet(value, max = 200) {
 
 function reportOf(subject) {
   const done = subject.includes("[done]");
+  const working = subject.includes("[working]");
   const attention = subject.includes("[decision]")
     ? "decision"
     : subject.includes("[approval]")
       ? "approval"
       : null;
   const blocked = subject.includes("[blocked]") || attention !== null;
-  if (done === blocked) return null;
+  if (working) return done || blocked ? null : { report: "working", attention: null };
+  if (done === blocked || (attention === "decision" && subject.includes("[approval]"))) return null;
   return done ? { report: "done", attention: null } : { report: "blocked", attention };
 }
 
 // null means no marker (legacy report); NaN means a malformed or repeated marker.
 function taskMarker(subject) {
   const tokens = subject.match(/\[task:[^\]]*\]/g);
-  if (!tokens) return null;
+  if (!tokens) return subject.includes("[task:") ? NaN : null;
+  if (subject.split("[task:").length !== 2) return NaN;
   if (tokens.length !== 1) return NaN;
   const value = /^\[task:([1-9]\d*)\]$/.exec(tokens[0])?.[1];
   const seq = value === undefined ? NaN : Number(value);
@@ -253,16 +259,112 @@ function taskMarker(subject) {
 const reasonOf = (body) =>
   typeof body === "string" && body.trim() ? snippet(body) : null;
 
+const taskPrefix = "agent-swarm:task ";
+const sequence = n => Number.isSafeInteger(n) && n > 0;
+const active = task => task.report === "pending" || task.report === "blocked";
+const closedRound = task => task.report === "superseded" || task.report === "transferred";
+const needsClosure = (task, member) => task.status === "blocked" && !task.attention &&
+  member?.presence === "online" && member.state === "done";
+
+function validPath(path) {
+  return typeof path === "string" && path.length <= 256 && path.trim() &&
+    !/^(?:\/|~|[a-z]:)|[\\\p{Cc}\[\]{}]/iu.test(path) &&
+    path.split("/").every(part => part !== ".." && (!part.includes("**") || part === "**"));
+}
+
+// Intersect two simple wildcard languages, tracking both offsets. A star
+// can be skipped or consume one token. At the path level either path
+// ending first also matches: a declared directory covers its descendants.
+function intersect(a, b, star, compatible, descendants) {
+  const queue = [[0, 0]], seen = new Set();
+  while (queue.length) {
+    const [i, j] = queue.pop();
+    const key = i * (b.length + 1) + j;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const x = a[i], y = b[j];
+    if (x === star) queue.push([i + 1, j]);
+    if (y === star) queue.push([i, j + 1]);
+    if (!x || !y) {
+      if ((!x && !y) || (!x && descendants?.[0]) || (!y && descendants?.[1])) return true;
+    } else if (x === star && y === star) continue;
+    else if (x === star) queue.push([i, j + 1]);
+    else if (y === star) queue.push([i + 1, j]);
+    else if (compatible(x, y)) queue.push([i + 1, j + 1]);
+  }
+  return false;
+}
+
+const parts = path => path.normalize().split("/").filter(p => p && p !== ".");
+function overlaps(a, b) {
+  // A final filename glob matches leaves. End a directory glob in / or /**.
+  const directory = p => p.endsWith("/") || !/[?*]/.test(parts(p).at(-1) ?? "") || p.endsWith("**");
+  return intersect(parts(a), parts(b), "**", (x, y) =>
+    x === y || intersect([...x], [...y], "*", (l, r) => l === r || l === "?" || r === "?"),
+    [directory(a), directory(b)]);
+}
+
+function conflicts(tasks) {
+  const writers = [];
+  for (const task of tasks) {
+    task.conflicts = [];
+    if (!active(task) || !task.write?.length) continue;
+    for (const other of writers) {
+      if (!task.write.some(a => other.write.some(b => overlaps(a, b)))) continue;
+      task.conflicts.push(other.taskId);
+      other.conflicts.push(task.taskId);
+    }
+    writers.push(task);
+  }
+}
+
+// Only the coordinator's exact envelope is stateful. Invalid envelopes
+// stay ordinary mail, never fall through to the legacy replacement rule.
+function assignment(body, owner, rounds, ids) {
+  if (body.trimStart().startsWith("agent-swarm:task") && !body.startsWith(taskPrefix)) return;
+  if (!body.startsWith(taskPrefix))
+    return { body, role: "", stage: "develop", read: null, write: null, dependsOn: [], handoffFrom: null };
+  const end = body.indexOf("\n");
+  if (end < 0 || end > 8192 || !body.slice(end + 1).trim()) return;
+  const line = body.slice(taskPrefix.length, end);
+  let data;
+  try { data = JSON.parse(line); } catch { return; }
+  if (!data || typeof data !== "object") return;
+  const keys = Object.keys(data);
+  if (keys.some(k => !["role","stage","read","write","dependsOn","replaces","handoffFrom"].includes(k)) ||
+      line.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length !== keys.length + 1) return;
+  const { role, stage, read, write, dependsOn, replaces, handoffFrom = null } = data;
+  if (typeof role !== "string" || !role.trim() || role.length > 120 || /\p{Cc}/u.test(role) ||
+      !["develop","fix","review","recheck","test"].includes(stage) ||
+      ![read, write].every(v => Array.isArray(v) && v.length <= 64 && v.every(validPath)) ||
+      !Array.isArray(dependsOn) || dependsOn.length > 64 || !dependsOn.every(n => ids.has(n))) return;
+  const prior = rounds.get(replaces);
+  if (replaces !== undefined && (!prior || closedRound(prior) || prior.stage === "deliver")) return;
+  const independent = ["review","recheck","test"].includes(stage);
+  const authored = task => task?.history.some(e =>
+    e.name === owner && ["develop", "fix"].includes(e.stage));
+  if (independent && (write.length || authored(prior) ||
+      dependsOn.some(id => authored(ids.get(id))))) return;
+  if (prior) {
+    // Dependencies stay fixed across rounds, so only backward edges exist.
+    if (JSON.stringify(dependsOn) !== JSON.stringify(prior.dependsOn)) return;
+    if (prior.name !== owner && prior.stage === stage) {
+      if (!active(prior) || handoffFrom !== prior.name || !prior.write || !prior.read ||
+          !write.every(p => prior.write.includes(p)) || !read.every(p => prior.read.includes(p))) return;
+    } else if (handoffFrom !== null) return;
+    if (stage !== prior.stage && !["done","blocked"].includes(prior.report)) return;
+    if (independent && stage !== prior.stage && prior.report !== "done") return;
+  } else if (handoffFrom !== null) return;
+  return { body: body.slice(end + 1), role, stage, read, write, dependsOn, prior, handoffFrom };
+}
+
+function record(task, seq, reason, name = task.name) {
+  const { stage, status, read, write, handoffFrom, role, brief, assignedSeq } = task;
+  task.history.push({ seq, name, stage, status, reason, read, write, handoffFrom, role, brief, assignedSeq });
+}
+
 function publicTask(task) {
-  return {
-    name: task.name,
-    brief: task.brief,
-    assignedSeq: task.assignedSeq,
-    report: task.report,
-    reportSeq: task.reportSeq,
-    attention: task.attention,
-    reason: task.reason,
-  };
+  return { ...structuredClone(task), externalConflicts: [] };
 }
 
 function taskPage(history) {
@@ -306,7 +408,7 @@ function directiveEntry(row, relay) {
 function roster(r, messages, previous) {
   const address = "run:" + r.id;
   const lead = {
-    name: "coordinator",
+    name: "coordinator", retired: false, role: "", roleHistory: [],
     address,
     handle: terminal(r.coordinator_handle) ? r.coordinator_handle : null,
     brief: title(r),
@@ -316,7 +418,7 @@ function roster(r, messages, previous) {
     reportSeq: null,
     assignedSeq: null,
   };
-  const members = previous ? previous.members.slice(1).map((m) => ({ ...m })) : [];
+  const members = previous ? structuredClone(previous.members.slice(1)) : [];
   const byAddress = new Map(members.map((m) => [m.address, m]));
   const names = new Set(members.map((m) => m.name));
   // Keep only counts for terminals seen before registration, never report markers.
@@ -325,9 +427,14 @@ function roster(r, messages, previous) {
   // its first/duplicate decision so older pages deduplicate against full history.
   const directiveIds = new Set(previous?.directiveIds);
   const carriers = new Map(previous?.carriers);
-  const tasks = previous?.tasks ? previous.tasks.map((task) => ({ ...task })) : [];
+  const rounds = new Map(structuredClone(previous?.tasks ?? []).map(t => [t.assignedSeq, t]));
+  const ids = new Map([...rounds.values()].map(t => [t.taskId, t]));
+  const byName = new Map(members.map(m => [m.name, m]));
+  // A handover can leave a previous owner without any current assignment.
+  for (const m of members) Object.assign(m, { assignedSeq: null, report: null, reportSeq: null });
+  const links = new Map(previous?.links);
   const latestTask = new Map();
-  for (const task of tasks) latestTask.set(task.name, task);
+  for (const task of rounds.values()) latestTask.set(task.name, task);
   const assignments = new Set(previous?.assignments);
   const reports = new Map(previous?.reports);
   function tally(handle, member, field) {
@@ -344,7 +451,10 @@ function roster(r, messages, previous) {
   // Apply events in native sequence order. A later binding cannot validate an
   // earlier report, and neither read receipts nor live agent state are events.
   for (const row of messages) {
-    const from = byAddress.get(row.from_handle);
+    // Keep the Run mailbox as a destination for historical mail. Its sender
+    // identity is usable only while the Run has a valid coordinator handle.
+    const from = !lead.handle && row.from_handle === address
+      ? undefined : byAddress.get(row.from_handle);
     let to = byAddress.get(row.to_handle);
     const name = from === lead && !to ? registration(row) : undefined;
     if (name && !names.has(name)) {
@@ -352,16 +462,57 @@ function roster(r, messages, previous) {
         name,
         address: row.to_handle,
         handle: row.to_handle,
-        registrationId: row.id,
+        assignedSeq: null, report: null, reportSeq: null,
+        registrationId: row.id, retired: false, role: "", roleHistory: [],
         ...(unbound.get(row.to_handle) ?? { sent: 0, received: 0 }),
       };
       unbound.delete(row.to_handle);
       names.add(name);
+      byName.set(name, to);
       byAddress.set(to.address, to);
       members.push(to);
     }
     tally(row.from_handle, from, "sent");
     tally(row.to_handle, to, "received");
+    // Record routing at the time of delivery. A later registration must
+    // never make an older unknown sender eligible for direct reply.
+    const marker = taskMarker(row.subject);
+    const linked = rounds.get(marker);
+    const meta = {
+      replyTo: from?.address ?? null,
+      peer: !!(from && to && from !== lead && to !== lead && from !== to),
+      taskId: from && to ? linked?.taskId ?? null : null,
+      category: row.type === "question" ? "question" : from && to ? "collaboration" : "other",
+    };
+    links.set(row.id, meta);
+    if (from?.retired || to?.retired) continue;
+    if (from && to && row.type !== "question") {
+      if (row.subject.includes("[review]")) meta.category = "review";
+      else if (row.subject.includes("[fix]")) meta.category = "fix";
+      else if (from === lead && row.subject.includes("[decision]")) meta.category = "decision";
+    }
+    if (from === lead && to && to !== lead && row.type === "status" && linked &&
+        linked.name === to.name && !closedRound(linked) && row.body.trim()) {
+      const actions = row.subject.match(/\[(?:delivered|withdrawn|transferred)\]/g);
+      if (actions?.length !== 1) continue;
+      const deliver = actions[0] === "[delivered]";
+      if (deliver ? linked.stage !== "test" || linked.status !== "done" : !active(linked)) continue;
+      if (deliver) {
+        linked.stage = "deliver";
+        linked.status = "done";
+      } else if (actions[0] === "[transferred]") {
+        linked.report = linked.status = "transferred";
+      } else {
+        linked.report = "superseded";
+        linked.status = "withdrawn";
+      }
+      linked.reason = reasonOf(row.body);
+      linked.attention = null;
+      linked.reportSeq = row.sequence;
+      record(linked, row.sequence, linked.reason, lead.name);
+      meta.category = deliver ? "done" : "decision";
+      continue;
+    }
     if (
       from === lead &&
       to &&
@@ -369,53 +520,77 @@ function roster(r, messages, previous) {
       (row.subject !== registrationSubject || name) &&
       (row.type === "handoff" || row.type === "dispatch")
     ) {
-      to.assignedSeq = row.sequence;
       const relay = directive(row);
       if (relay) {
         carriers.set(row.id, !directiveIds.has(relay.id));
         directiveIds.add(relay.id);
       }
-      const brief = relay?.body ?? row.body;
-      to.brief = brief.slice(0, 2000);
-      to.report = "pending";
-      to.reportSeq = null;
-      const prior = latestTask.get(to.name);
-      if (prior && (prior.report === "pending" || prior.report === "blocked")) {
-        prior.report = "superseded";
-        prior.attention = null;
+      const spec = assignment(relay?.body ?? row.body, to.name, rounds, ids);
+      if (!spec || !sequence(row.sequence) || rounds.has(row.sequence)) continue;
+      const { body, prior, ...fields } = spec;
+      if (!spec.role) {
+        const legacy = latestTask.get(to.name);
+        if (legacy && !legacy.role && active(legacy)) {
+          legacy.report = legacy.status = "superseded";
+          legacy.attention = null;
+          record(legacy, row.sequence, null);
+        }
+      }
+      if (spec.handoffFrom) byName.get(spec.handoffFrom).retired = true;
+      if (prior) {
+        rounds.delete(prior.assignedSeq);
+        if (prior.name !== to.name && latestTask.get(prior.name) === prior) {
+          latestTask.set(prior.name, [...rounds.values()].findLast(t => t.name === prior.name));
+        }
       }
       const task = {
-        name: to.name,
-        brief: snippet(brief),
-        assignedSeq: row.sequence,
-        report: "pending",
-        reportSeq: null,
-        attention: null,
-        reason: null,
+        ...fields, name: to.name, brief: snippet(body),
+        assignedSeq: row.sequence, taskId: prior?.taskId ?? row.sequence,
+        status: "todo", report: "pending", reportSeq: null, attention: null, reason: null,
+        history: prior?.history ?? [],
       };
-      tasks.push(task);
+      record(task, row.sequence, task.brief);
+      if (spec.role && to.role !== spec.role) {
+        to.role = spec.role;
+        to.roleHistory.push({ seq: row.sequence, role: spec.role });
+      }
+      to.brief = body.slice(0, 2000);
+      rounds.set(row.sequence, task);
+      ids.set(task.taskId, task);
       latestTask.set(to.name, task);
       assignments.add(row.id);
+      meta.taskId = task.taskId;
+      meta.category = ["review","recheck","test"].includes(task.stage) ? "review" :
+        task.stage === "fix" ? "fix" : "assignment";
+      continue;
     }
     if (to === lead && from && from !== lead) {
       const parsed = reportOf(row.subject);
       if (!parsed) continue;
-      const marker = taskMarker(row.subject);
       const latest = latestTask.get(from.name);
-      if (marker !== null && (!Number.isSafeInteger(marker) || !latest || latest.assignedSeq !== marker))
-        continue;
-      from.report = parsed.report;
-      from.reportSeq = row.sequence;
-      if (latest) {
-        latest.report = parsed.report;
-        latest.reportSeq = row.sequence;
-        latest.attention = parsed.attention;
-        latest.reason = reasonOf(row.body);
-      }
+      const task = marker === null ? latest : linked;
+      if (!task || task.name !== from.name || closedRound(task) ||
+          !rounds.has(task.assignedSeq) ||
+          (task.role ? marker === null || task.status === "done" || !row.body.trim() : task !== latest)) continue;
+      task.report = parsed.report === "working" ? "pending" : parsed.report;
+      task.status = parsed.report;
+      task.reportSeq = row.sequence;
+      task.attention = parsed.attention;
+      task.reason = reasonOf(row.body);
+      record(task, row.sequence, task.reason);
+      meta.taskId = task.taskId;
+      meta.category = parsed.attention ?? (parsed.report === "working" ? "collaboration" : parsed.report);
       reports.set(row.id, parsed.attention ?? parsed.report);
     }
   }
-  return { members, unbound, directiveIds, carriers, tasks, assignments, reports };
+  const tasks = [...rounds.values()];
+  for (const task of tasks) {
+    const member = byName.get(task.name);
+    const { assignedSeq, report, reportSeq } = task;
+    Object.assign(member, { assignedSeq, report, reportSeq });
+  }
+  conflicts(tasks);
+  return { members, unbound, directiveIds, carriers, tasks, assignments, reports, links };
 }
 
 // Orca's SQLite datetime('now') strings are UTC, even without a zone suffix.
@@ -437,12 +612,15 @@ function latest(...times) {
   return valid.length ? Math.max(...valid) : null;
 }
 
-function summary(r, history) {
+function summary(r, history, participants) {
   const { members, count, errors, historyComplete, tasks = [] } = history;
   const progress = { total: 0, done: 0, blocked: 0, pending: 0 };
+  const taskStats = { total: 0, todo: 0, working: 0, blocked: 0, done: 0 };
   if (historyComplete)
     for (const task of tasks) {
-      if (task.report === "superseded") continue;
+      if (closedRound(task)) continue;
+      taskStats.total++;
+      taskStats[task.status]++;
       progress.total++;
       progress[task.report]++;
     }
@@ -451,22 +629,214 @@ function summary(r, history) {
     title: title(r),
     created: timestamp(r.created_at),
     size: members.length,
+    participants,
+    participantCount: historyComplete ? participants.length : null,
     count,
     errors,
     historyComplete,
+    taskStats: historyComplete ? taskStats : null,
     progress: historyComplete ? progress : null,
   };
 }
 
-function rowAlias(history, text, sender) {
-  const aliases = new Map([[sender, "you"]]);
+// A missing field or a Run created without a terminal is not proof of detachment.
+const detached = r => r.coordinator_handle === null && r.consumer_generation > 1;
+
+// Detaching clears coordinator_handle. Only remember display evidence from
+// the complete native stream. It must never enter roster(), even on refresh.
+function graphEvidence(r, rows, prior) {
+  if (!detached(r)) return;
+  const senders = new Set(prior?.senders);
+  const byAddress = new Map(prior?.byAddress);
+  const byName = new Map(prior?.byName);
+  function remember(map, key, value) {
+    // Once ambiguous, a repeated declaration cannot make a pairing unique.
+    map.set(key, !map.has(key) || map.get(key) === value ? value : null);
+  }
+  for (const row of rows) {
+    if (!terminal(row.from_handle) || row.from_handle === row.to_handle) continue;
+    const name = registration(row);
+    if (!name) continue;
+    // JSON.parse collapses duplicate payload keys. A registration is exactly
+    // one string property, including when read from serialized native mail.
+    if (typeof row.payload === "string" &&
+        row.payload.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length !== 2) continue;
+    senders.add(row.from_handle);
+    remember(byAddress, row.to_handle, name);
+    remember(byName, name, row.to_handle);
+  }
+  return { senders, byAddress, byName };
+}
+
+// Compare complete native tokens, including the suffix after a hyphen.
+// A second, conflicting identity makes the handshake ambiguous.
+function handshakeRefs(body, run, lead, source) {
+  const refs = new Set(body.match(/(?<![\w-])(?:run[_-]|term_)[\w-]+/g));
+  return refs.has(run) && refs.has(lead) && [...refs].every(ref =>
+    ref === run || ref === lead || ref === source);
+}
+
+// The Chinese handshake has labelled fields. Match the workspace across
+// both messages without retaining the message body in the incremental cache.
+function chineseHandshake(body, run, lead, source) {
+  const prefix = source ? /^确认\s+W=/ : /^就绪核验[：:]\s*W=/;
+  if (!prefix.test(body)) return;
+  const fields = body.replace(prefix, "W=").split(/[\s，,。;；]+/);
+  const field = key => {
+    const matches = fields.filter(value => value.startsWith(key + "="));
+    return matches.length === 1 ? matches[0].slice(key.length + 1) : undefined;
+  };
+  if (field("R") !== run || field("协调员") !== lead) return;
+  if (source) {
+    if (field("H") !== source) return;
+    // Only the explicit source declaration in the confirmation establishes
+    // the return route. Later business prose can discuss supervision freely.
+    const [workspace, coordinator, runField, ...tail] =
+      body.split(/[，,；;。]/).map(part => part.trim());
+    if (workspace !== "确认 W=" + field("W") || coordinator !== "协调员=" + lead ||
+        runField !== "R=" + run) return;
+    if (tail[0] === "监督来源 H=" + source) {
+      if (tail.slice(1).some(Boolean)) return;
+    } else {
+      // An optional pair of labelled launch fields can precede the source.
+      // Never search later paragraphs for a better match.
+      if (/^\p{Script=Han}+ [A-Za-z]+=\S+$/u.test(tail[0]) && /^[A-Za-z]+=\S+$/.test(tail[1]))
+        tail.splice(0, 2);
+      const [origin, location] = tail;
+      if (!/^源是(?:\p{Script=Han}+\s+)?(?:[A-Za-z]+\s+)?终端 H=term_[\w-]+$/u.test(origin) ||
+          !origin.endsWith("H=" + source) || !field("S") || location !== "源工作区 S=" + field("S"))
+        return;
+    }
+  }
+  return field("W");
+}
+
+// A supervisor is outside the roster. Only a reply to the coordinator's
+// actual readiness message establishes the display role, never permission.
+function supervisorEvidence(r, rows, prior) {
+  const pending = new Map(prior?.pending);
+  const confirmed = new Map(prior?.confirmed);
+  for (const row of rows) {
+    const from = row.from_handle, to = row.to_handle;
+    if (typeof row.body !== "string") continue;
+    if (row.subject === "Agent Swarm result" && row.type === "handoff" &&
+        terminal(from) && terminal(to) && from !== to &&
+        handshakeRefs(row.body, r.id, from, to)) {
+      const workspace = chineseHandshake(row.body, r.id, from);
+      if (!workspace && !/\breadiness\b/i.test(row.body)) continue;
+      pending.set(row.id, { lead: from, source: to, workspace });
+    } else if (row.thread_id && pending.has(row.thread_id)) {
+      const { lead, source, workspace } = pending.get(row.thread_id);
+      if (from !== source || (to !== "run:" + r.id && to !== lead) ||
+          row.subject !== "Re: Agent Swarm result" ||
+          !handshakeRefs(row.body, r.id, lead, source)) continue;
+      if (workspace) {
+        if (row.type !== "status" ||
+            chineseHandshake(row.body, r.id, lead, source) !== workspace) continue;
+      } else if (!/\breadiness\b/i.test(row.body)) continue;
+      pending.delete(row.thread_id);
+      if (!confirmed.has(lead)) confirmed.set(lead, source);
+      else if (confirmed.get(lead) !== source) confirmed.set(lead, null);
+    }
+  }
+  return { pending, confirmed };
+}
+
+// Count native deliveries before resolving display names. A later registration
+// or a competing claim can change the grouping of even the oldest messages.
+function endpointCounts(rows, previous, sender) {
+  const counts = new Map(previous);
+  function add(address, field) {
+    if (!address) return;
+    const old = counts.get(address) ?? { sent: 0, received: 0 };
+    counts.set(address, { ...old, [field]: old[field] + 1 });
+  }
+  for (const row of rows) {
+    if (row.from_handle !== sender + ".monitor") add(row.from_handle, "sent");
+    if (row.to_handle !== sender + ".monitor") add(row.to_handle, "received");
+  }
+  return counts;
+}
+
+function participantRows(history, routes) {
+  const { alias, graphNodes } = routes;
+  const rows = new Map();
+  function include(name, label, kind) {
+    const initial = history.historyComplete ? 0 : null;
+    rows.set(name, { name, label, kind, sent: initial, received: initial });
+  }
+  for (const m of history.members) include(m.name, m.name, "member");
+  // Resolve every observed endpoint, including those outside the replay window.
+  for (const address of history.endpoints.keys()) alias(address);
+  for (const { name, label } of graphNodes)
+    include(name, label, name === routes.supervisor ? "supervisor" : routes.historical.has(name) ? "history" : "address");
+  // A relay identifies a participant but is not another native delivery.
+  if (history.hasRelay) include("you", "you", "user");
+  for (const [address, counts] of history.endpoints) {
+    const name = alias(address);
+    if (name === "you" && !rows.has(name)) include(name, name, "user");
+    if (!history.historyComplete) continue;
+    const row = rows.get(name);
+    row.sent += counts.sent;
+    row.received += counts.received;
+  }
+  return [...rows.values()];
+}
+
+function displayRoutes(history, sender) {
+  const monitor = sender + ".monitor";
+  const aliases = new Map([[sender, "you"], [monitor, monitor]]);
+  const graphNodes = [];
+  const historical = new Set();
   for (const m of history.members) {
     aliases.set(m.address, m.name);
     if (m.handle) aliases.set(m.handle, m.name);
   }
-  const names = new Set(aliases.values());
-  return (address) =>
-    aliases.get(address) ?? (names.has(address) ? text.address + " " + address : address);
+  const evidence = history.graphEvidence;
+  let lead = history.members[0].handle;
+  if (history.historyComplete && evidence?.senders.size === 1) {
+    const [oldLead] = evidence.senders;
+    if (!aliases.has(oldLead)) {
+      const names = new Set(aliases.values());
+      aliases.set(oldLead, "coordinator");
+      lead = oldLead;
+      for (const [address, name] of evidence.byAddress) {
+        if (!name || evidence.byName.get(name) !== address ||
+            aliases.has(address) || names.has(name) || terminal(name)) continue;
+        aliases.set(address, name);
+        historical.add(name);
+        graphNodes.push({ name, label: name });
+      }
+    }
+  }
+  // A Run-scoped key keeps paged mail, edges, replay and saved layouts in
+  // sync without turning an arbitrary address into a member or user alias.
+  const run = history.members[0].address;
+  const labels = new Set();
+  const occupied = new Set(aliases.values());
+  const source = history.historyComplete && history.supervision?.confirmed.get(lead);
+  const supervisor = source && !aliases.has(source) && !occupied.has("supervisor") &&
+    !occupied.has(source) && !evidence?.byAddress.has(source) ? source : null;
+  if (supervisor) {
+    aliases.set(supervisor, supervisor);
+    graphNodes.push({ name: supervisor, label: "supervisor" });
+  }
+  function alias(address) {
+    if (!address || aliases.has(address)) return aliases.get(address) ?? address;
+    const digest = createHash("sha256").update(JSON.stringify([run, address])).digest("hex");
+    // Preserve native addresses in mail and route details. Only labels go
+    // on the graph or GIF. Layout keys must fit the worker's 128-char cap.
+    const nativeAddress = terminal(address) || /^(?:plugin|run):[a-zA-Z0-9._-]+$/.test(address);
+    const name = nativeAddress && address.length <= 128 && !occupied.has(address)
+      ? address : "?" + digest.slice(0, 20);
+    let label = "?" + digest.slice(0, 6);
+    while (labels.has(label)) label += "+";
+    labels.add(label);
+    aliases.set(address, name);
+    graphNodes.push({ name, label });
+    return name;
+  }
+  return { alias, graphNodes, historical, supervisor };
 }
 
 const postBody = (body) => (body.length > 4000 ? body.slice(0, 4000) + "…" : body);
@@ -483,11 +853,16 @@ function makePost(row, alias, bodies, history) {
       { target: alias(row.to_handle), state: row.read === 1 ? "read" : "queued", detail: "" },
     ],
     tag: postTag(row, history),
+    truncated: (bodies.get(row.id) ?? row.body).length > 4000 || row.subject.length > 400,
+    ...(history.links?.get(row.id) ?? {
+      category: row.type === "question" ? "question" : "other",
+      peer: false, taskId: null, replyTo: null,
+    }),
   };
 }
 
-function presentRows(rows, history, text, sender) {
-  const alias = rowAlias(history, text, sender);
+function presentRows(rows, history, sender) {
+  const { alias } = displayRoutes(history, sender);
   const bodies = new Map();
   const directives = [];
   for (const row of rows) {
@@ -500,14 +875,18 @@ function presentRows(rows, history, text, sender) {
   return { posts: rows.map((row) => makePost(row, alias, bodies, history)), directives };
 }
 
-function project(r, history, text, sender) {
+function project(r, history, sender) {
   const { members, messages } = history;
-  const alias = rowAlias(history, text, sender);
+  const routes = displayRoutes(history, sender);
+  const participants = participantRows(history, routes);
+  const { alias, graphNodes } = routes;
   const edges = new Map();
   const replay = [];
   const directives = [];
   const bodies = new Map();
   for (const row of messages) {
+    // Keep automatic notices on the board without inventing a human participant.
+    if (row.from_handle === sender + ".monitor" || row.to_handle === sender + ".monitor") continue;
     if (history.carriers?.has(row.id)) {
       const relay = directive(row);
       if (relay) {
@@ -529,11 +908,12 @@ function project(r, history, text, sender) {
   }
   const posts = messages.slice(-40).map((row) => makePost(row, alias, bodies, history));
   return {
-    ...summary(r, history),
+    ...summary(r, history, participants),
     members,
     posts,
     directives,
     replay,
+    graphNodes,
     edges: [...edges.values()],
     ...taskPage(history),
     hasMore: history.count > posts.length || messages.length > posts.length,
@@ -555,12 +935,13 @@ export function openBoard(locale) {
   // observed message no longer overlaps the newest 200 (reset or a large burst).
   const cache = new Map();
   const olderCache = new Map();
-  const runKey = (r) => JSON.stringify([r.created_at, r.coordinator_handle, r.consumer_generation]);
-  async function history(r, verify = false) {
+  // JSON array serialization otherwise conflates a missing handle with null.
+  const runKey = (r) => JSON.stringify([r.created_at, r.coordinator_handle, r.consumer_generation, detached(r)]);
+  async function history(r, verify = false, allowIncompleteBackoff = false) {
     const key = runKey(r);
     const cached = cache.get(r.id);
     // Actions must re-read registrations, not rely on a cached positive binding.
-    const prior = verify && !cached?.incomplete ? undefined : cached;
+    const prior = verify && !(allowIncompleteBackoff && cached?.incomplete) ? undefined : cached;
     let messages = [];
     let retryAt;
     let observed;
@@ -577,9 +958,9 @@ export function openBoard(locale) {
       messages = [...new Map(page.messages.map((m) => [m.id, m])).values()].sort(
         (a, b) => a.sequence - b.sequence,
       );
-      const full = page.messages.length < limit;
+      const full = !page.truncated && page.messages.length < limit;
       const anchor =
-        !full && prior?.key === key && Date.now() < prior.expires
+        !full && !page.truncated && prior?.key === key && Date.now() < prior.expires
           ? messages.findIndex((m) => m.id === prior.id && m.sequence === prior.sequence)
           : -1;
       // Message sequence orders delivery, not wall time. Preserve the maximum
@@ -608,11 +989,14 @@ export function openBoard(locale) {
             !messages.some((m) => m.id === prior.id && m.sequence === prior.sequence))
         )
           olderCache.delete(r.id);
-        const { members, unbound, directiveIds, carriers, tasks, assignments, reports } = roster(
+        const { members, unbound, directiveIds, carriers, tasks, assignments, reports, links } = roster(
           r,
           added,
           full ? undefined : prior,
         );
+        const evidence = graphEvidence(r, added, full ? undefined : prior.graphEvidence);
+        const supervision = supervisorEvidence(r, added, full ? undefined : prior.supervision);
+        const endpoints = endpointCounts(added, full ? undefined : prior.endpoints, sender);
         const recent = messages.slice(-200);
         const last = messages.at(-1);
         if (last && count >= 200)
@@ -626,7 +1010,10 @@ export function openBoard(locale) {
             carriers,
             tasks,
             assignments,
-            reports,
+            reports, links,
+            graphEvidence: evidence,
+            supervision,
+            endpoints,
             lastMail,
             count,
             expires: full ? Date.now() + 60000 : prior.expires,
@@ -639,7 +1026,11 @@ export function openBoard(locale) {
           members,
           tasks,
           assignments,
-          reports,
+          reports, links,
+          graphEvidence: evidence,
+          supervision,
+          endpoints,
+          hasRelay: directiveIds.size > 0,
           lastMail,
           count,
           historyComplete: true,
@@ -663,6 +1054,7 @@ export function openBoard(locale) {
     else cache.delete(r.id);
     return {
       messages: messages.slice(-200),
+      endpoints: endpointCounts(messages.slice(-200), undefined, sender),
       members: roster(r, []).members,
       carriers: new Map(),
       tasks: [],
@@ -716,7 +1108,7 @@ export function openBoard(locale) {
         if (page.messages.some((m) => m.run_id !== r.id)) throw Error(text.wrongRun);
         const fetched = mergeMessages(page.messages);
         available = mergeMessages(available, fetched);
-        full = page.messages.length < limit;
+        full = !page.truncated && page.messages.length < limit;
         windowLimit = limit;
         below = available.filter((m) => m.sequence < before);
         if (full || below.length >= 40) break;
@@ -741,7 +1133,7 @@ export function openBoard(locale) {
     }
     const pageRows = below.slice(-40);
     return {
-      ...presentRows(pageRows, h, text, sender),
+      ...presentRows(pageRows, h, sender),
       hasMore: below.length > 40 || (!full && before > 1),
     };
   }
@@ -751,9 +1143,11 @@ export function openBoard(locale) {
     const h = await history(r);
     if (!h.historyComplete) return { tasks: [], hasMore: false };
     const below = (h.tasks ?? []).filter((task) => task.assignedSeq < before);
-    return { tasks: below.slice(-40).map(publicTask), hasMore: below.length > 40 };
+    const tasks = below.slice(-40).map(publicTask);
+    if (tasks.some(writes)) await externalConflicts(r, h, tasks, await liveSessions());
+    return { tasks, hasMore: below.length > 40 };
   }
-  async function list() {
+  async function swarmRuns(requireComplete = false) {
     const runs = new Map(),
       cursors = new Set();
     let cursor;
@@ -764,19 +1158,30 @@ export function openBoard(locale) {
         "100",
         ...(cursor ? ["--cursor", cursor] : []),
       );
+      if (requireComplete && page.truncated && !page.nextCursor) throw Error(text.incomplete);
       for (const r of page.runs) if (isSwarm(r)) runs.set(r.id, r);
       cursor = page.nextCursor;
       if (cursor && cursors.has(cursor)) throw Error(text.cursor);
       cursors.add(cursor);
     } while (cursor);
+    return runs;
+  }
+  async function list(options = {}) {
+    const runs = await swarmRuns();
     for (const id of cache.keys()) if (!runs.has(id)) cache.delete(id);
     for (const id of olderCache.keys()) if (!runs.has(id)) olderCache.delete(id);
     const rows = [];
+    const live = options.attention && runs.size ? await liveSessions() : null;
     const queue = runs.values();
     async function collect() {
       for (const r of queue) {
         const h = await history(r);
-        const row = summary(r, h);
+        const row = summary(r, h, participantRows(h, displayRoutes(h, sender)));
+        if (live) row.attention = attentionFor(r, h, live);
+        if (options.inspect && live && !live.errors.length) {
+          const sample = inspectRun(r.id, h, row.attention.members);
+          if (sample) options.inspect(sample);
+        }
         rows.push({ ...row, last: latest(row.created, timestamp(r.updated_at), h.lastMail) });
       }
     }
@@ -813,6 +1218,9 @@ export function openBoard(locale) {
     const unavailable = status => ({
       presence: status, binding: null, workspace: null, session: null, agent: null, state: "unknown",
     });
+    if (m.retired) return unavailable("offline");
+    if (m.name === "coordinator" && detached(r))
+      return unavailable("unbound");
     if (!m.handle || !terminals) return unavailable("unknown");
     const t = terminals.get(m.handle);
     if (t === undefined || t?.connected === false || t?.orphaned) return unavailable("offline");
@@ -833,22 +1241,87 @@ export function openBoard(locale) {
     };
   }
 
+  const writes = task => active(task) && task.write?.length;
+  // Run membership alone does not prove placement. Reuse a single live
+  // snapshot and compare only writers verified against their own lead.
+  // Never attach foreign mail, roles, paths or evidence to a local task.
+  async function externalConflicts(r, h, tasks, live) {
+    if (!h.historyComplete) return true;
+    let incomplete = tasks.some(t => active(t) && !t.write);
+    if (!tasks.some(writes)) return incomplete;
+    const workspace = presence(r, h.members[0], live).workspace;
+    if (!workspace) return true;
+    const local = new Map(h.members.map(m => [m.name, m]));
+    const writers = tasks.filter(task => {
+      if (!writes(task)) return false;
+      if (presence(r, local.get(task.name), live).workspace === workspace) return true;
+      incomplete = true;
+      return false;
+    });
+    if (!writers.length) return true;
+    let runs;
+    try {
+      runs = await swarmRuns(true);
+    } catch {
+      return true;
+    }
+    if (!runs.has(r.id) || runKey(runs.get(r.id)) !== runKey(r)) return true;
+    const queue = runs.values();
+    async function compare() {
+      for (const other of queue) {
+        if (other.id === r.id) continue;
+        if (!/^run[_-][\w-]+$/.test(other.id) || !terminal(other.coordinator_handle)) {
+          incomplete = true;
+          continue;
+        }
+        const lead = { handle: other.coordinator_handle, name: "coordinator" };
+        const target = presence(other, lead, live).workspace;
+        if (!target) {
+          incomplete = true;
+          continue;
+        }
+        if (target !== workspace) continue;
+        const foreign = await history(other).catch(() => null);
+        if (!foreign?.historyComplete) {
+          incomplete = true;
+          continue;
+        }
+        const members = new Map(foreign.members.map(m => [m.name, m]));
+        for (const t of foreign.tasks) {
+          if (!active(t) || t.write?.length === 0) continue;
+          if (!t.write || presence(other, members.get(t.name), live).workspace !== workspace) {
+            incomplete = true;
+            continue;
+          }
+          for (const task of writers) {
+            if (task.write.some(a => t.write.some(b => overlaps(a, b))))
+              task.externalConflicts.push({ runId: other.id, taskId: t.taskId, name: t.name });
+          }
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(4, runs.size) }, compare));
+    for (const t of writers)
+      t.externalConflicts.sort((a, b) => a.runId.localeCompare(b.runId) || a.taskId - b.taskId);
+    return incomplete;
+  }
+
   async function view(id) {
     const r = await run(id);
     const [h, live] = await Promise.all([history(r), liveSessions()]);
-    const data = project(r, h, text, sender);
-    data.errors.push(...live.errors);
-    data.members = data.members.map(m => ({
-      ...m,
-      ...(!h.historyComplete && { sent: null, received: null }),
-      ...presence(r, m, live),
-    }));
+    const data = project(r, h, sender);
+    data.errors = [...h.errors, ...live.errors];
+    data.members = liveMembers(r, h, live);
+    const byName = new Map(data.members.map(m => [m.name, m]));
+    for (const task of data.tasks)
+      if (needsClosure(task, byName.get(task.name))) task.needsClosure = true;
     data.workspace = data.members[0].workspace;
+    data.externalIncomplete = await externalConflicts(r, h, data.tasks, live);
     return data;
   }
   async function recipient(id, target, binding) {
     const r = await run(id);
-    const { members } = await history(r, true);
+    const { members } = await history(r, true, true);
     const m = members.find((m) => m.address === target);
     if (!m) throw Error(text.recipient);
     const current = presence(r, m, await liveSessions());
@@ -860,24 +1333,70 @@ export function openBoard(locale) {
     if (typeof body !== "string" || !body.trim() || body.length > 4000 || body.includes("\0"))
       throw Error(text.length);
     const m = await recipient(id, target, binding);
-    const { message } = await native(
-      "send",
-      "--run",
-      id,
-      "--from",
-      sender,
-      "--to",
-      m.address,
-      "--type",
-      "handoff",
-      "--subject",
-      text.subject,
-      "--body",
-      body,
-    );
-    if (!message?.id || message.run_id !== id || message.to_handle !== m.address)
-      throw Error(text.receipt);
+    const message = await send(id, m.address, sender, text.subject, body);
     return { messageId: message.id, deliveries: [{ target: m.name, state: "queued", detail: "" }] };
   }
-  return { list, view, post, recipient, older, tasks };
+  async function send(id, address, from, subject, body) {
+    const { message } = await native("send", "--run", id, "--from", from, "--to", address,
+      "--type", "handoff", "--subject", subject, "--body", body);
+    if (!message?.id || message.run_id !== id || message.to_handle !== address || message.from_handle !== from)
+      throw Error(text.receipt);
+    return message;
+  }
+  // Do not reuse the polling sample for a wake-up. The Run may have been
+  // rebound, received mail or resumed work while patrol storage was pending.
+  async function stillIdle(id, version) {
+    const r = await run(id);
+    if (!terminal(r.coordinator_handle)) return false;
+    const h = await history(r, true);
+    if (!h.historyComplete) return false;
+    const live = await liveSessions();
+    if (live.errors.length) return false;
+    const members = liveMembers(r, h, live);
+    const lead = members[0];
+    if (lead.presence !== "online" || lead.state !== "done" || !lead.binding) return false;
+    const current = inspectRun(id, h, members);
+    return !!current && current.binding === lead.binding && current.version === version;
+  }
+  async function remind(id, version, body, reserve, enabled = () => true) {
+    if (typeof version !== "string" || !version || typeof body !== "string" ||
+        !body.trim() || body.length > 4000 || body.includes("\0")) return false;
+    if (!await stillIdle(id, version) || await reserve() !== true) return false;
+    // A reservation is durable even if the final check fails. Never retry
+    // an uncertain send or fall back to the interactive plugin identity.
+    if (!await stillIdle(id, version) || await enabled() !== true) return false;
+    const subject = "[stall] Agent Swarm Monitor";
+    const message = await send(id, "run:" + id, sender + ".monitor", subject, body);
+    if (typeof message.id !== "string" || !message.id.trim() ||
+        message.type !== "handoff" || message.subject !== subject || message.body !== body)
+      throw Error(text.receipt);
+    return true;
+  }
+  function liveMembers(r, h, live) {
+    return h.members.map(m => ({
+      ...m, roleHistory: [...m.roleHistory],
+      ...(!h.historyComplete && { sent: null, received: null }),
+      ...presence(r, m, live),
+    }));
+  }
+  async function attention(id, verify = false) {
+    const r = await run(id);
+    const [h, live] = await Promise.all([history(r, verify), liveSessions()]);
+    return attentionFor(r, h, live);
+  }
+  function attentionFor(r, h, live) {
+    const { historyComplete, tasks } = h;
+    const members = liveMembers(r, h, live);
+    const errors = [...h.errors, ...live.errors];
+    const byName = new Map(members.map(m => [m.name, m]));
+    const items = tasks.filter(t => t.status === "blocked").map(t => ({
+      name: t.name, kind: needsClosure(t, byName.get(t.name)) ? "closureReview" : t.attention ?? "blocked",
+      seq: t.reportSeq, taskId: t.taskId, reason: t.reason,
+    }));
+    for (const m of members)
+      if (m.presence === "offline" && !m.retired)
+        items.push({ name: m.name, kind: "offline", seq: null, taskId: null, reason: null });
+    return { members, historyComplete, errors, items };
+  }
+  return { list, view, post, recipient, older, tasks, attention, remind };
 }

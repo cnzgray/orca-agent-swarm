@@ -15,9 +15,108 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { seed, edit, mail, clean, calls } from "./sandbox.mjs";
 import { openBoard, language } from "../board.mjs";
-import activate, { deactivate, serve } from "../worker.mjs";
+import activate, { alertRow, deactivate, serve } from "../worker.mjs";
 
 after(clean);
+
+test("监督者凭就绪回信只读展示，解绑后保留，不将普通回报或歧义地址升级", async t => {
+  const id = seed(107), board = openBoard("en");
+  t.after(() => edit(d => { d.runs = d.runs.filter(r => r.id !== id); delete d.mail[id]; }));
+  const pair = (seq, source) => {
+    const body = `readiness: ${id}, term_original`;
+    const ready = { ...mail(id, seq, "term_original", source, body), subject: "Agent Swarm result" };
+    return [ready, { ...mail(id, seq+1, source, "run:"+id, body), type: "status",
+      subject: "Re: Agent Swarm result", thread_id: ready.id }];
+  };
+  const [ready, reply] = pair(6, "term_source");
+  edit(d => d.mail[id].push(ready, {...reply, thread_id:"unrelated"}));
+  const role = async () => (await board.view(id)).participants.find(p => p.name === "term_source").kind;
+  assert.equal(await role(), "address");
+  edit(d => { d.mail[id][2] = reply; });
+  for (const forged of [reply.body.replace(id, id + "-extra"), reply.body + "_extra",
+    reply.body.replace("term_original", "xterm_original"), reply.body + " term_unrelated"]) {
+    edit(d => { d.mail[id][2] = { ...reply, body: forged }; });
+    assert.equal(await role(), "address");
+  }
+  edit(d => { d.mail[id][2] = { ...reply, to_handle: "term_original" }; });
+  assert.equal(await role(), "supervisor");
+  await assert.rejects(board.recipient(id, "term_source", "stale"));
+  edit(d => Object.assign(d.runs.at(-1), { coordinator_handle:null, consumer_generation:2 }));
+  const view = await board.view(id);
+  assert.equal(view.graphNodes.find(n=>n.name === "term_source").label, "supervisor");
+  assert.equal(view.members.some(m=>m.handle === "term_source"), false);
+  edit(d => d.mail[id].push(...pair(8,"term_second")));
+  assert.equal(await role(), "address");
+});
+test("中文监督者核验要求完整双向证据，解绑后仅恢复展示", async t => {
+  const id = seed(108), board = openBoard("zh");
+  t.after(() => edit(d => { d.runs = d.runs.filter(r => r.id !== id); delete d.mail[id]; }));
+  const source = "term_source";
+  const fields = `W=workspace-a，协调员=term_original，R=${id}`;
+  const ready = { ...mail(id, 321, "term_original", source, "就绪核验：" + fields + "，请来源确认"),
+    subject: "Agent Swarm result" };
+  const reply = { ...mail(id, 322, source, "run:" + id, "确认 " + fields + "，监督来源 H=" + source),
+    subject: "Re: Agent Swarm result", type: "status", thread_id: ready.id };
+  const view = async (a = {}, b = {}) => {
+    edit(d => d.mail[id].splice(1, 2, { ...ready, ...a }, { ...reply, ...b }));
+    return board.view(id);
+  };
+  const role = v => v.participants.find(p => p.name === source)?.kind;
+  const verified = await view();
+  assert.equal(role(verified), "supervisor");
+  assert.equal(verified.graphNodes.find(n => n.name === source).label, "supervisor");
+  assert.ok(!verified.members.some(m => m.handle === source));
+  await assert.rejects(board.recipient(id, source, null));
+  const replace = (row, key, value) => ({ body: row.body.replace(key, value) });
+  for (const [a, b] of [
+    [{ type: "status" }, {}],
+    [{ subject: "Agent Swarm results" }, {}],
+    [{ from_handle: "term_other" }, {}],
+    [replace(ready, "就绪核验", "业务就绪"), {}],
+    [replace(ready, id, id + "0"), {}],
+    [replace(ready, "term_original", "term_original-2"), {}],
+    [{}, { thread_id: "unrelated" }],
+    [{}, { from_handle: "term_impostor" }],
+    [{}, { to_handle: "term_other" }],
+    [{}, { subject: "Re: progress" }],
+    [{}, { type: "handoff" }],
+    [{}, replace(reply, "确认", "请确认")],
+    [{}, replace(reply, "监督", "不负责监督")],
+    [{}, replace(reply, "监督", "业务")],
+    ...["我不是本次监督者", "无需监督", "仅转交监督材料，不担任本次监督者", "监督流程已取消",
+      "不是监督来源", "业务监督来源", "源是上层 CLI 终端", "未确认来源", "转述监督来源"].map(label =>
+      [{}, replace(reply, "监督来源", label)]),
+    [{}, replace(reply, "workspace-a", "workspace-b")],
+    [{}, replace(reply, id, id + "-2")],
+    [{}, replace(reply, "term_original", "term_original_extra")],
+    [{}, replace(reply, "H=" + source, "")],
+    [{}, replace(reply, source, source + "_fake")],
+    [{}, { body: reply.body + " H=term_other" }],
+    [{}, { body: reply.body + " R=run-999" }],
+    [{}, { body: "readiness: " + id + ", term_original" }],
+  ]) assert.equal(role(await view(a, b)), "address", JSON.stringify([a, b]));
+  edit(d => Object.assign(d.runs.at(-1), { coordinator_handle: null, consumer_generation: 2 }));
+  const route = "源是上层 CLI 终端 H=" + source + "，源工作区 S=workspace-source";
+  const confirmation = "确认 " + fields + "；" + route;
+  assert.equal(role(await view({}, { body: "确认 " + fields + "。启动 label=demo，client=test。" +
+    route + "；业务说明" })), "supervisor");
+  assert.equal(role(await view({}, { body: confirmation })), "supervisor");
+  for (const body of [confirmation.replace("源是", "源不是"),
+    confirmation.replace(route, "业务示例。" + route), reply.body.replace("监督来源", "业务段。监督来源"),
+    confirmation.replace(route, "源工作区 S=workspace-source，源是上层 CLI 终端 H=" + source), confirmation.replace(source, source + "-2"),
+    confirmation.replace("源工作区 S=workspace-source", "仅转交监督材料"),
+    confirmation.replace("workspace-source", ""), confirmation + "，源工作区 S=other"])
+    assert.equal(role(await view({}, { body })), "address");
+  const detached = await view();
+  assert.equal(role(detached), "supervisor");
+  assert.ok(!detached.members.some(m => m.handle === source));
+  await assert.rejects(board.recipient(id, source, null));
+  const second = { ...ready, id: "other-ready", sequence: 323, to_handle: "term_second" };
+  edit(d => d.mail[id].push(second, { ...reply, id: "other-reply", sequence: 324,
+    from_handle: second.to_handle, thread_id: second.id, body: reply.body.replace(source, second.to_handle) }));
+  assert.equal(role(await board.view(id)), "address");
+});
+
 test("列表创建时间仅取原值，更新取 Run 与可读邮件的最晚有效时间，未知排最后", async (t) => {
   t.after(() =>
     edit((data) => {
@@ -350,6 +449,26 @@ test("主控和成员终端均已关闭时，历史详情仍是完整的 JSON �
   assert.equal(view.tasks[0].name, "api");
 });
 
+test("主控终端解绑不计入提醒，缺失字段或未曾绑定仍为未知", async () => {
+  const id = seed(53);
+  const board = openBoard("en");
+  edit(data => {
+    Object.assign(data.runs.at(-1), { coordinator_handle: null, consumer_generation: 2 });
+    data.mail[id] = [mail(id, 1, "term_original", "term_other", "history")];
+  });
+  const row = async () => alertRow({ attention: await board.attention(id) });
+  const detached = await row();
+  assert.equal(detached.coordinatorUnbound, true);
+  assert.deepEqual(detached.alerts, []);
+  const view = await board.view(id);
+  assert.equal(view.members[0].presence, "unbound");
+  assert.equal(view.posts[0].body, "history");
+  await assert.rejects(board.recipient(id, "run:" + id, "stale"), /unbound/);
+  edit(data => { data.runs.at(-1).consumer_generation = 1; });
+  assert.deepEqual((await row()).alerts.map(a => a.kind), ["unknown"]);
+  edit(data => { delete data.runs.at(-1).coordinator_handle; data.runs.at(-1).consumer_generation = 2; });
+  assert.deepEqual((await row()).alerts.map(a => a.kind), ["unknown"]);
+});
 test("主控离线不妨碍已核实成员，查询失败或登记变化不向旧地址投递", async (t) => {
   const id = seed(52);
   let request;
@@ -708,6 +827,7 @@ test("并存安装按实际运行目录确定署名，旧键和其他来源只�
     mkdirSync(join(root, "skills", "agent-swarm"), { recursive: true });
     for (const name of [
       "board.mjs",
+      "patrol.mjs",
       "worker.mjs",
       "orca-plugin.json",
       "skills/agent-swarm/SKILL.md",
@@ -1279,4 +1399,430 @@ test("历史不完整时不确认任务和转述，较早邮件仍安全返回",
       delete data.failAbove;
     });
   }
+});
+
+test("原生 Run 解绑后仅在展示层合并主控和邮箱，恢复三节点四条历史方向", async () => {
+  edit(d => { d.runs = []; d.mail = {}; d.live = {}; });
+  const b = openBoard("zh"), id = seed();
+  const bound = await b.view(id);
+  assert.equal(bound.members.length, 3);
+  assert.deepEqual(bound.graphNodes, []);
+  edit(d => { Object.assign(d.runs[0], { coordinator_handle: null, consumer_generation: 2 }); });
+  const view = await b.view(id);
+  assert.deepEqual(view.graphNodes, [{ name: "api", label: "api" }, { name: "review", label: "review" }]);
+  assert.deepEqual(view.edges, bound.edges);
+  assert.deepEqual(view.replay, bound.replay);
+  assert.deepEqual(view.posts.map(p => [p.author, p.deliveries[0].target]), [
+    ["coordinator", "api"], ["coordinator", "review"], ["api", "review"], ["review", "coordinator"],
+  ]);
+  assert.equal(view.members.length, 1);
+  assert.equal(view.members[0].handle, null);
+  assert.equal(view.members[0].presence, "unbound");
+  assert.equal(view.members[0].binding, null);
+  assert.equal(view.size, 1);
+  assert.deepEqual(view.tasks, []);
+  assert.ok(view.posts.every(p => p.replyTo === null && !p.peer && !p.taskId));
+  edit(d => {
+    d.mail[id][0].body = declaration("not a user event") + "brief";
+    d.mail[id].push(
+      { ...mail(id, 5, "term_review", "run:" + id, "permission"), subject: "[approval] [task:2]" },
+      { ...mail(id, 6, "term_api", "term_original", "done"), subject: "[done] [task:1]" },
+    );
+  });
+  const after = await b.view(id);
+  assert.deepEqual(after.directives, []);
+  assert.deepEqual(after.tasks, []);
+  assert.equal(after.posts.at(-1).deliveries[0].target, "coordinator");
+  assert.ok(after.posts.every(p => p.replyTo === null && p.tag === "other"));
+  assert.deepEqual((await b.attention(id)).items, []);
+  const start = calls().length;
+  for (const m of bound.members)
+    await assert.rejects(b.post(id, m.address, "forbidden", m.binding));
+  await assert.rejects(b.recipient(id, "term_original", bound.members[0].binding));
+  assert.ok(!calls().slice(start).some(a => a[1] === "send" || a[1] === "check"));
+});
+
+test("解绑时伪造和冲突登记不能冒充主控、成员或你，匿名双向端点不串址", async () => {
+  const b = openBoard("en"), id = seed(61);
+  const long = "term_" + "z".repeat(160);
+  edit(d => {
+    Object.assign(d.runs.at(-1), { coordinator_handle: null, consumer_generation: 2 });
+    d.mail[id] = [
+      mail(id, 1, "term_original", "term_api", "first", "api"),
+      mail(id, 2, "term_fake", "term_review", "forged", "review"),
+      mail(id, 3, "term_api", "term_original", "reply"),
+      mail(id, 4, "term_api", "run:" + id, "run"),
+      mail(id, 5, "you", long, "spoof"),
+      mail(id, 6, long, "you", "reverse"),
+      mail(id, 7, "coordinator", "api", "reserved"),
+      mail(id, 8, "plugin:other.agent-swarm", long, "other installation"),
+    ];
+  });
+  const v = await b.view(id);
+  assert.equal(v.graphNodes.length, 9);
+  assert.equal(new Set(v.graphNodes.map(m => m.name)).size, 9);
+  assert.equal(new Set(v.graphNodes.map(m => m.label)).size, 9);
+  assert.ok(v.graphNodes.every(n => n.name.length <= 128 && !/term_|plugin:|run:/.test(n.label)));
+  assert.ok(v.graphNodes.every(n => !["coordinator", "you", "api", "review"].includes(n.name)));
+  assert.equal(v.replay[0].author, v.replay[2].target);
+  assert.notEqual(v.replay[0].author, v.replay[3].target);
+  assert.equal(v.replay[4].author, v.replay[5].target);
+  assert.equal(v.replay[4].target, v.replay[5].author);
+  assert.equal(v.edges.length, 8);
+  assert.ok(v.posts.every(p => p.replyTo === null));
+  assert.deepEqual((await b.older(id, 9)).posts, v.posts);
+  edit(d => {
+    d.mail[id] = [
+      mail(id, 1, "term_original", "term_api", "first", "api"),
+      mail(id, 2, "term_original", "term_review", "duplicate alias", "api"),
+      mail(id, 3, "term_original", "term_other", "first", "qa"),
+      mail(id, 4, "term_original", "term_other", "renamed", "tester"),
+      mail(id, 5, "term_original", "term_other", "retry", "qa"),
+    ];
+  });
+  const ambiguous = await b.view(id);
+  assert.equal(ambiguous.graphNodes.length, 3);
+  assert.ok(ambiguous.graphNodes.every(n => !["api", "qa", "tester"].includes(n.name)));
+  assert.notEqual(ambiguous.posts[0].deliveries[0].target, ambiguous.posts[1].deliveries[0].target);
+  edit(d => {
+    d.mail[id] = [
+      mail(id, 1, "term_fake", "term_api", "reserved", "you"),
+      { ...mail(id, 2, "term_fake", "term_api", "duplicate", "api"), payload: '{"name":"x","name":"api"}' },
+      mail(id, 3, "term_fake", "term_fake", "self", "api"),
+      mail(id, 4, "api", "term_api", "not a terminal", "api"),
+      mail(id, 5, "term_fake", "run:" + id, "ordinary"),
+    ];
+  });
+  const fake = await b.view(id);
+  assert.ok(fake.posts.every(p => !["coordinator", "you", "api"].includes(p.author)));
+  assert.equal(fake.replay.length, 4);
+});
+
+test("完整历史跨过 200 封仍保留展示别名，增量冲突及截断时回退匿名且分页一致", async t => {
+  const b = openBoard("en"), id = seed(62);
+  t.after(() => edit(d => { delete d.mailTruncated; }));
+  edit(d => {
+    Object.assign(d.runs.at(-1), { coordinator_handle: null, consumer_generation: 2 });
+    for (let seq = 6; seq <= 210; seq++)
+      d.mail[id].push(mail(id, seq, "term_other", seq % 2 ? "term_original" : "run:" + id, "progress"));
+  });
+  const initial = await b.view(id);
+  assert.equal(initial.replay.length, 200);
+  assert.deepEqual(initial.graphNodes, [{ name: "api", label: "api" }]);
+  assert.ok(initial.replay.every(e => e.author === "api" && e.target === "coordinator"));
+  assert.equal((await b.older(id, 7)).posts[0].deliveries[0].target, "api");
+  // A missing field and explicit null must not reuse the same cached evidence.
+  edit(d => { delete d.runs.at(-1).coordinator_handle; });
+  const unknown = await b.view(id);
+  assert.equal(unknown.members[0].presence, "unknown");
+  assert.equal(unknown.posts.at(-1).author, "term_other");
+  edit(d => { d.runs.at(-1).coordinator_handle = null; });
+  assert.deepEqual((await b.view(id)).replay, initial.replay);
+  edit(d => d.mail[id].push(mail(id, 211, "term_fake", "term_api", "competing", "qa")));
+  const conflict = await b.view(id);
+  assert.deepEqual(conflict, await openBoard("en").view(id));
+  assert.notEqual(conflict.posts.at(-2).author, "api");
+  assert.equal((await b.older(id, 7)).posts[0].deliveries[0].target, conflict.posts.at(-2).author);
+  edit(d => {
+    d.mail[id] = d.mail[id].slice(0, 3);
+    d.mailTruncated = true;
+  });
+  const partial = await b.view(id);
+  assert.equal(partial.historyComplete, false);
+  assert.equal(partial.graphNodes.length, 2);
+  assert.equal(partial.posts[0].author, "term_original");
+  assert.equal(partial.posts[0].deliveries[0].target, "term_other");
+  assert.ok(partial.graphNodes.every(n => !n.label.includes("term_")));
+  assert.equal(partial.replay[0].author, partial.replay[2].target);
+  assert.notEqual(partial.replay[0].author, "coordinator");
+  assert.notEqual(partial.replay[0].target, "api");
+  assert.deepEqual((await b.older(id, 8)).posts, partial.posts);
+});
+
+test("解绑或主控不明时 Run 邮箱仅展示，不能登记、转述、收集审批或授权回复", async () => {
+  const id = seed(63), b = openBoard("en"), run = "run:" + id;
+  edit(d => {
+    d.mail[id] = [
+      mail(id, 1, run, "term_api", declaration("relay") + "brief", "api"),
+      { ...mail(id, 2, "term_api", run, "approval"), subject: "[approval] [task:1]" },
+      mail(id, 3, "term_original", "term_review", "history", "review"),
+      mail(id, 4, "term_review", run, "reply"),
+    ];
+  });
+  const bound = await b.view(id);
+  assert.equal(bound.members.length, 3);
+  assert.equal(bound.directives.length, 1);
+  assert.equal(bound.tasks.length, 2);
+  assert.equal(bound.posts[0].replyTo, run);
+  const start = calls().length;
+  for (const [handle, generation, detached] of [[null, 2, true], [null, 1, false], [undefined, 2, false]]) {
+    edit(d => Object.assign(d.runs.at(-1), { coordinator_handle: handle, consumer_generation: generation }));
+    const view = await b.view(id);
+    assert.equal(view.members.length, 1);
+    assert.equal(view.members[0].presence, detached ? "unbound" : "unknown");
+    assert.equal(view.members[0].received, 2);
+    assert.equal(view.posts[0].author, "coordinator");
+    assert.equal(view.posts[1].deliveries[0].target, "coordinator");
+    assert.equal(view.posts[2].author, detached ? "coordinator" : "term_original");
+    assert.equal(view.posts[3].author, detached ? "review" : "term_review");
+    assert.deepEqual(view.directives, []);
+    assert.deepEqual(view.tasks, []);
+    assert.deepEqual((await b.attention(id)).items, []);
+    assert.ok(view.posts.every(p => p.replyTo === null && !p.taskId && !p.peer));
+    assert.deepEqual((await b.older(id, 5)).posts, view.posts);
+    for (const m of bound.members)
+      await assert.rejects(b.recipient(id, m.address, m.binding));
+  }
+  assert.ok(calls().slice(start).every(a => !["send", "check"].includes(a[1])));
+});
+
+test("解绑十封邮件：列表、详情和图共享三个参与方，发信权限仍以原名单为准", async () => {
+  const id = seed(71), b = openBoard("zh");
+  const lead = "term_original", debug = "term_api", outside = "term_other";
+  edit(d => {
+    Object.assign(d.runs.at(-1), { coordinator_handle: null, consumer_generation: 2 });
+    d.mail[id] = [
+      mail(id, 1, lead, debug, "inspect", "debugger"),
+      mail(id, 2, debug, lead, "result"),
+      mail(id, 3, lead, outside, "ask"),
+      mail(id, 4, outside, lead, "report"),
+      mail(id, 5, lead, debug, "next"),
+      mail(id, 6, debug, lead, "report"),
+      mail(id, 7, outside, lead, "report"),
+      ...Array.from({ length: 3 }, (_, i) => mail(id, i + 8, lead, outside, "next")),
+    ];
+  });
+  const v = await b.view(id);
+  assert.equal(v.edges.length, 4);
+  assert.equal(v.size, 1);
+  assert.equal(v.members[0].sent, 0);
+  assert.equal(v.members[0].received, 0);
+  assert.equal(v.participantCount, 3);
+  assert.deepEqual(v.participants, [
+    { name: "coordinator", label: "coordinator", kind: "member", sent: 6, received: 4 },
+    { name: "debugger", label: "debugger", kind: "history", sent: 2, received: 2 },
+    { name: outside, label: v.graphNodes.find(n => n.name === outside).label, kind: "address", sent: 2, received: 4 },
+  ]);
+  const row = (await b.list({ attention: true })).find(r => r.id === id);
+  assert.equal(row.participantCount, 3);
+  assert.deepEqual(row.participants, v.participants);
+  assert.equal(row.attention.members.length, 1);
+  assert.ok(v.posts.every(p => p.replyTo === null));
+  for (const target of [debug, outside, "debugger"]) await assert.rejects(b.recipient(id, target, null));
+});
+
+test("参与者按完整邮件重算，增量登记、歧义和截断不沿用缓存身份或计数", async t => {
+  const id = seed(72), b = openBoard("en"), run = "run:" + id;
+  t.after(() => edit(d => { delete d.mailTruncated; }));
+  edit(d => {
+    Object.assign(d.runs.at(-1), { coordinator_handle: null, consumer_generation: 2 });
+    d.mail[id] = [mail(id, 1, "term_outside", run, "old"),
+      ...Array.from({length: 201}, (_,i) => mail(id, i+2, "term_api", run, "context"))];
+  });
+  const initial = await b.view(id);
+  assert.equal(initial.participantCount, 3);
+  assert.equal(initial.participants.find(p => p.name === "term_outside").sent, 1);
+  edit(d => d.mail[id].push(mail(id, 203, "term_original", "term_api", "inspect", "api")));
+  const registered = await b.view(id);
+  assert.deepEqual(registered.participants.find(p => p.name === "api"),
+    {name:"api", label:"api", kind:"history", sent:201, received:1});
+  assert.equal(registered.participants[0].received, 202);
+  assert.equal(registered.participants[0].sent, 1);
+  edit(d => d.mail[id].push(mail(id, 204, "term_fake", "term_review", "competing", "qa")));
+  const conflict = await b.view(id);
+  assert.ok(!conflict.participants.some(p => p.kind === "history"));
+  assert.equal(conflict.participants[0].sent, 0);
+  assert.deepEqual(conflict.participants, (await openBoard("zh").view(id)).participants);
+  assert.equal(conflict.participants.reduce((sum,p) => sum+p.sent, 0), 204);
+  assert.equal(conflict.participants.reduce((sum,p) => sum+p.received, 0), 204);
+  edit(d => { d.mailTruncated = true; });
+  const partial = await b.view(id);
+  assert.equal(partial.participantCount, null);
+  assert.ok(partial.participants.every(p => p.sent === null && p.received === null && p.kind !== "history"));
+});
+
+test("合规转述只增加用户参与方，实际安装邮件才增加其收发数，空 Run 保留主控", async () => {
+  const id = seed(73), b = openBoard("en");
+  edit(d => { d.mail[id] = []; });
+  assert.deepEqual((await b.view(id)).participants,
+    [{name:"coordinator", label:"coordinator", kind:"member", sent:0, received:0}]);
+  edit(d => {
+    d.mail[id] = [
+      mail(id, 1, "term_original", "term_api", declaration("review") + "brief", "api"),
+      mail(id, 2, "term_original", "term_api", declaration("retry") + "brief"),
+    ];
+  });
+  const relay = await b.view(id);
+  assert.equal(relay.participantCount, 3);
+  assert.equal(relay.directives.length, 1);
+  assert.deepEqual(relay.participants.at(-1), {name:"you", label:"you", kind:"user", sent:0, received:0});
+  assert.equal(relay.participants[0].sent, 2);
+  assert.equal(relay.participants[0].received, 0);
+  edit(d => d.mail[id].push(
+    mail(id, 3, "plugin:local.agent-swarm", "run:" + id, "direct"),
+    mail(id, 4, "plugin:other.agent-swarm", "term_api", "outside"),
+    mail(id, 5, "you", "term_api", "spoof"),
+  ));
+  const mixed = await b.view(id);
+  assert.equal(mixed.participantCount, 5);
+  assert.equal(mixed.participants.filter(p => p.kind === "address").length, 2);
+  assert.equal(mixed.participants.find(p => p.kind === "user").sent, 1);
+  assert.equal(mixed.participants[0].received, 1);
+});
+
+const monitorSender = "plugin:local.agent-swarm.monitor";
+const notice = "Automated check, not a user instruction or authorization. Task #5";
+
+async function patrolCase(n, board = openBoard("en")) {
+  const id = seed(n);
+  edit(d => {
+    d.runs = d.runs.filter(r => r.id === id);
+    d.live = { agent: { other: { state: "done" } } };
+    delete d.mailTruncated;
+    delete d.refuse;
+  });
+  async function sample() {
+    let result;
+    await board.list({ attention: true, inspect: value => { result = value; } });
+    assert.equal(result?.id, id);
+    return result;
+  }
+  return { id, board, sample, version: (await sample()).version };
+}
+
+test("自动提醒只投当前主控，重启后看板和较早邮件可查，无用户、任务或图节点", async () => {
+  const { id, board, version } = await patrolCase(81);
+  const before = await board.view(id);
+  const start = calls().length;
+  let reservations = 0;
+  const reserve = async () => { reservations++; return true; };
+  assert.equal(await board.remind(id, version, notice, reserve, async () => true), true);
+  const restarted = openBoard("en");
+  assert.equal(await restarted.remind(id, version, notice, reserve), false);
+  assert.equal(reservations, 1);
+  const sends = calls().slice(start).filter(a => a[1] === "send");
+  assert.equal(sends.length, 1);
+  const arg = key => sends[0][sends[0].indexOf(key) + 1];
+  assert.equal(arg("--from"), monitorSender);
+  assert.equal(arg("--to"), "run:" + id);
+  assert.equal(arg("--run"), id);
+  assert.equal(arg("--type"), "handoff");
+  assert.equal(arg("--subject"), "[stall] Agent Swarm Monitor");
+  assert.equal(arg("--body"), notice);
+  const after = await restarted.view(id);
+  const reminder = after.posts.at(-1);
+  assert.equal(reminder.author, monitorSender);
+  assert.equal(reminder.body, notice);
+  assert.equal(reminder.replyTo, null);
+  assert.equal(reminder.taskId, null);
+  assert.equal(after.members[0].received, before.members[0].received + 1);
+  for (const key of ["edges","graphNodes","replay","participantCount","tasks","directives"])
+    assert.deepEqual(after[key], before[key]);
+  assert.ok(!after.participants.some(p => p.name === "you" || p.name === monitorSender));
+  await assert.rejects(restarted.recipient(id, monitorSender, null));
+  edit(d => {
+    for (let seq = 7; seq <= 209; seq++)
+      d.mail[id].push(mail(id, seq, "term_other", "run:" + id, "report"));
+  });
+  const history = await restarted.view(id);
+  assert.equal(history.participantCount, 2);
+  assert.deepEqual((await restarted.older(id, 7)).posts.at(-1), reminder);
+  edit(d => d.mail[id].push(mail(id, 210, "term_original", monitorSender, "reply")));
+  const next = await restarted.view(id);
+  assert.equal(next.participantCount, 2);
+  assert.deepEqual(next.graphNodes, []);
+  assert.deepEqual(next, await openBoard("en").view(id));
+  assert.ok(!calls().slice(start).some(a => a.includes("check")));
+});
+
+test("巡检重验原生历史、Run 和实例，预留前后变化或最终撤销均不投递", async () => {
+  const { id, board, version } = await patrolCase(82);
+  const start = calls().length;
+  const original = { agent: { other: { state: "done" } } };
+  for (const patch of [
+    { agent: { ...original.agent, original: { state: "working" } } },
+    { terminal: { original: { connected: false } } },
+    { terminal: { original: { incarnationId: "changed" } } },
+    { terminal: { original: { worktreeId: "different" } } },
+    { agentTruncated: true }, { failure: "terminal list" },
+  ]) {
+    edit(d => { d.live = { ...original, ...patch }; });
+    assert.equal(await board.remind(id, version, notice, () => assert.fail("reserved")), false);
+  }
+  edit(d => { d.live = original; d.mailTruncated = true; });
+  assert.equal(await board.remind(id, version, notice, () => assert.fail("reserved")), false);
+  edit(d => { delete d.mailTruncated; });
+  assert.equal((await board.attention(id, true)).historyComplete, true);
+  assert.equal(await board.remind(id, version, notice, () => "yes"), false);
+  assert.equal(await board.remind(id, version, notice, () => true, () => false), false);
+  assert.equal(await board.remind(id, version, notice, () => {
+    edit(d => { d.runs[0].consumer_generation++; });
+    return true;
+  }), false);
+  edit(d => { d.runs[0].consumer_generation--; });
+  assert.equal(await board.remind(id, version, notice, () => {
+    edit(d => d.mail[id].push(mail(id, 6, "term_other", "run:" + id, "activity")));
+    return true;
+  }), false);
+  edit(d => { d.mail[id][0].run_id = "run-foreign"; });
+  await assert.rejects(board.remind(id, version, notice, () => true), /another Run/);
+  assert.ok(!calls().slice(start).some(a => ["send", "check"].includes(a[1])));
+});
+
+test("缓存窗口外的登记改变后重新核实，拒投不降级为手动发送", async () => {
+  const { id, board, sample } = await patrolCase(83);
+  edit(d => {
+    for (let seq = 6; seq <= 210; seq++)
+      d.mail[id].push(mail(id, seq, "term_other", "run:" + id, "report"));
+  });
+  const { version } = await sample();
+  const start = calls().length;
+  edit(d => { d.mail[id][0].payload = "{}"; });
+  assert.equal(await board.remind(id, version, notice, () => assert.fail("stale")), false);
+  edit(d => { d.mail[id][0].payload = '{"name":"api"}'; d.refuse = true; });
+  try {
+    await assert.rejects(board.remind(id, version, notice, () => true), /terminal_not_found/);
+    assert.equal(calls().slice(start).filter(a => a[1] === "send").length, 1);
+  } finally {
+    edit(d => { delete d.refuse; });
+  }
+});
+
+test("CLI 成功但回执错误时拒绝确认，禁止重试或改用用户身份", async t => {
+  const root = mkdtempSync(join(tmpdir(), "monitor-receipt-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const fake = join(root, "receipt.mjs");
+  const original = process.env.ORCA_CLI_COMMAND;
+  // Override only the synthetic CLI's send response. No real host is involved.
+  writeFileSync(fake, `#!/usr/bin/env node
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+const args = process.argv.slice(2);
+if (args[1] !== "send") await import(${JSON.stringify(pathToFileURL(original).href)});
+else {
+  appendFileSync(join(process.env.SWARM_FIXTURE_DIR, "calls"), JSON.stringify(args) + "\\n");
+  const option = key => args[args.indexOf(key) + 1];
+  const message = {
+    id: "receipt", run_id: option("--run"), from_handle: option("--from"), to_handle: option("--to"),
+    subject: option("--subject"), body: option("--body"), type: option("--type"),
+  };
+  message[option("--body")] = "mismatch";
+  console.log(JSON.stringify({ ok: true, result: { message } }));
+}
+`, { mode: 0o700 });
+  let board;
+  try {
+    process.env.ORCA_CLI_COMMAND = fake;
+    board = (await import("../board.mjs?bad-receipt")).openBoard("en");
+  } finally {
+    process.env.ORCA_CLI_COMMAND = original;
+  }
+  const { id, version } = await patrolCase(84, board);
+  const fields = ["run_id", "from_handle", "to_handle", "type", "subject", "body"];
+  const start = calls().length;
+  for (const key of fields)
+    await assert.rejects(board.remind(id, version, key, () => true), /receipt/);
+  const attempts = calls().slice(start).filter(a => a[1] === "send");
+  assert.equal(attempts.length, fields.length);
+  assert.ok(attempts.every(a => a.includes(monitorSender)));
 });

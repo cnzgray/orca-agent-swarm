@@ -19,9 +19,9 @@ Agent Swarm 拟从 `cnzgray/orca-agent-swarm` 发行，插件 ID 和技能名均
 
 [目录身份规则](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-catalog.md)和[插件列表投影](https://github.com/stablyai/orca/blob/v1.4.327/src/main/plugins/discovery/plugin-list-projection.ts)解释完整键和来源字段。运行 `orca plugin list --json`，核对目标实例的 pluginKey、version 和 source。多份安装并存时，按完整键选择操作对象。
 
-- [数据层](../board.mjs)从运行包位置与清单确定安装身份。按完整键署名发信，只有匹配该键的地址显示为当前面板。其他安装和历史署名保留原地址，不能作为用户身份或授权凭证。
-- [Worker](../worker.mjs)核对运行包中的清单和技能文件，侧栏据此提供同版本安装来源。技能仅在用户选择目标并点击后安装或更新，分屏不提供安装入口。验证未受管目录、用户修改和符号链接不会被覆盖。若无法验证，保留手动安装与 AI 核验路径。Git 来源应核对实际提交，目录来源需区分作者仓库与[社区镜像](https://github.com/stablyai/orca-community-mirror)的提交。升级插件后单独核验技能。
-- 复验文件夹、Git 和目录安装，包含并存、历史邮件展示、来源缺失及升级后旧路径失效。安装审批时核对当次指纹和实际权限。`trusted-worker` 以本机用户权限运行，即使 capabilities 为空也需要审阅。详见[插件编写指南](https://github.com/stablyai/orca/blob/v1.4.327/src/cli/skills/guides/orca-plugin-authoring.md)。
+- [数据层](../board.mjs)从运行包位置与清单确定安装身份。按完整键署名发信，只有匹配该键的地址显示为「你」。其他安装和历史署名保留原地址，不能作为用户身份或授权凭证。
+- [Worker](../worker.mjs)核对运行包中的清单和技能文件，侧栏据此提供同版本安装来源。逐路径确认安装、更新或移除，分屏不提供技能管理。复验批量更新按共享目标去重、部分失败反馈、移除前重新核对指纹和 OMP 原生副本保护。验证未受管目录、用户修改和符号链接不会被覆盖。若无法验证，保留手动安装与 AI 核验路径。Git 来源应核对实际提交，目录来源需区分作者仓库与[社区镜像](https://github.com/stablyai/orca-community-mirror)的提交。升级插件后单独核验技能。
+- 复验文件夹、Git 和目录安装，包含并存、历史邮件展示、来源缺失及升级后旧路径失效。安装审批时核对当次指纹和实际权限，包括保存归档、提醒摘要及布局的 `storage:own` 和发送合并提醒的 `notifications:show`。`trusted-worker` 以本机用户权限运行，即使 capabilities 为空也需要审阅。详见[插件编写指南](https://github.com/stablyai/orca/blob/v1.4.327/src/cli/skills/guides/orca-plugin-authoring.md)。
 
 ## 获准发布之后
 

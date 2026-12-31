@@ -12,19 +12,23 @@ Start where you discussed the plan. A coordinator in the target Orca workspace a
 
 - Use Orca **1.4.327 or later** on the local host. Run `orca --version` to check the CLI. Each participating terminal needs its own `ORCA_TERMINAL_HANDLE`. A Bot Home Chat uses its verified chat identity.
 - On macOS with Orca 1.4.327 and Codex CLI, isolated tests verified target worktree placement and a return message to an ordinary source terminal. Bot Home identity checks rely on read-only host data and source inspection. End-to-end Bot delivery and wake-up remain unverified. Other clients, remote hosts and Windows need separate testing.
-- The sidebar supports English and Simplified Chinese. The v0.4.0 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
+- The sidebar supports English and Simplified Chinese. The v0.5.0 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
 
 ## Install the skill
 
-With the sidebar installed, open **Help → Install the skill**. Check the shared folder `~/.agents/skills/agent-swarm` or the Claude Code folder `~/.claude/skills/agent-swarm`, verify the bundled version and click Install. Revisit this page after upgrading the plugin to check for updates. Only unchanged copies installed by this plugin can be updated here. Resolve conflicts with manual installs, other copies or symlinks using the original installation method.
+This guide describes the source in this checkout. The install examples use v0.5.0. A released tag may lack some features. Verify the plugin and bundled skill versions and source first.
+
+Open **Help → Install the skill** in the sidebar. Configuration folders and PATH entries are detection hints. The version shown is the skill version. Verify discovery in the client. Codex, Gemini CLI and OMP share the target `~/.agents/skills/agent-swarm`. Claude Code uses `~/.claude/skills/agent-swarm`. OMP normally prefers `~/.omp/agent/skills/agent-swarm` and can disable shared skills. Check `filePath` with `omp skill list --json` in the target project. The sidebar leaves OMP’s native copy alone.
+
+Recheck after upgrading the plugin. Choose install, update, remove or **Update all** and review paths and versions before confirming. Each shared path is processed once. Removal affects every client using it. Check results per path for partial failures. Updates and removals require a matching fingerprint on a copy managed by this installation. Resolve naming conflicts, manual installs, links and modified files via the original installation method.
 
 Without the sidebar, use Node.js 22.20 or later to install the published skill across projects for your user account. Select your client if prompted.
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.4.0 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.5.0 --skill agent-swarm -g --copy
 ```
 
-Alternatively, **Help → Install the skill** in the sidebar offers an AI prompt that asks your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
+Under **Help → Install the skill**, expand **Install with npx** to see the command or **Ask your AI assistant** to copy a prompt asking your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
 
 ## Continue or start in your session
 
@@ -52,7 +56,7 @@ The skill checks each terminal’s connection, agent identity, workspace and Run
 
 ### How work continues
 
-The coordinator manages scope, dependencies, risk, acceptance evidence and delivery. Teammates own implementation, investigation, authorized commits, review, fixes, integration and testing. Reading their evidence does not replace independent review. They share interface decisions and evidence directly. Writers get separate scopes. The coordinator reuses existing teammates and adds teammates when independent review, QA or parallel work warrants it.
+The coordinator manages scope, dependencies, risk, acceptance evidence and delivery. Teammates own implementation, investigation, authorized commits, review, fixes, integration and testing. Reading their evidence does not replace independent review. They share interface decisions and evidence directly. The coordinator should assign separate scopes for parallel writes. The coordinator reuses existing teammates and adds teammates when independent review, QA or parallel work warrants it.
 
 For example, after a frontend and backend change, a reviewer can send findings to the authors for fixes, recheck the result and hand it to QA for an integrated test. The coordinator advances applicable steps as reports arrive and refers decisions outside the agreed scope to you.
 
@@ -62,10 +66,10 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** [Agent Swarm v0.4.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.4.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
+**Review the source and permissions first.** [Agent Swarm v0.5.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.5.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.4.0 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.5.0 --json
 ```
 
 If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays. Run `orca plugin list --json`, check the source and version in `result.plugins` and replace `PLUGIN_KEY` below with the matching entry’s full `pluginKey`.
@@ -74,23 +78,50 @@ If Orca requests approval, verify the source, version, permissions and fingerpri
 orca plugin open PLUGIN_KEY --panel swarm --json
 ```
 
-**Updates and version matching.** Run `orca plugin update PLUGIN_KEY --json` to update the plugin. Tag installs follow the newest version tag. Commit pins stay in place. Review new permissions such as `storage:own` for archive preferences. Verify the installed version and update the skill separately in Help or via the original installation method. The plugin neither imports nor deletes history from the old standalone board.
+**Updates and version matching.** Run `orca plugin update PLUGIN_KEY --json` to update the plugin. Tag installs follow the newest version tag. Commit pins stay in place. Review new permissions such as `storage:own` for local preferences and `notifications:show` for alerts. Verify the installed version and update the skill separately in Help or via the original installation method. The plugin neither imports nor deletes history from the old standalone board.
 
 ## Using the sidebar
 
-**Find a swarm.** Filter by title or any part of a Run ID. Swarms with identical titles show distinct ID suffixes. Sort by recent activity, newest first, name or member count. When sorting by member count, Runs with unknown counts come last. Clearing a search keeps the sort order. Returning from a Run restores your place in the list.
+**Find a swarm.** Filter by title or any part of a Run ID. Swarms with identical titles show distinct ID suffixes. Sort by recent activity, newest first, name or **Most participants**. When sorting by participant count, Runs with unknown counts come last. Clearing a search keeps the sort order. Returning from a Run restores your place in the list.
 
 **Read the timestamps.** Both lists show local times for creation (calendar) and last update (clock), even when they match. Hover over either time for seconds and the time zone. **Newest first** sorts by the Run’s original creation time. **Recent activity** sorts by the latest valid timestamp across Run creation, Run updates and all messages the sidebar can read. With no messages or later Run updates, the update time matches creation. If no valid timestamp is available, the update time is unknown. Unknown times sort last.
 
 **Archive or restore a swarm.** In the sidebar, select **Archive** on the right of a row to hide that swarm from the default **Current** list. Choose **Archived** below the search box to open its details or select **Restore** on the right to return it to **Current**. Switching lists preserves your search and sort order. Archiving is manual and only changes this plugin’s list. It leaves the Run, native mail and terminals intact. The skill can still reuse the same Run without restoring it first.
 
-**Explore the four views.** Select a swarm in the sidebar. Choose **Open right** to use the same views in a wider pane. The Run title, member count, message count and start time stay visible as you switch views.
+**Handle alerts.** Click Swarm in the Orca status bar and expand **All pending** on the home screen. This includes archived swarms. Disconnections, blockers, decisions, approval requests and waiting terminals count toward the total. Unknown states appear separately. A waiting terminal may give no reason. Open a question to inspect and reply, or go to the session to investigate. Handle permissions only in the native session. The running worker scans every 30 seconds and on list refresh. The first scan is silent. New items generate a grouped notification. Check the sidebar directly if deduplication records cannot be stored reliably.
 
-- **Overview** tracks tasks, newest assignment first. Each coordinator `handoff` or `dispatch` to a teammate starts a task, including registration. Completed tasks still count when the same teammate takes on new work. Replaced unfinished tasks remain in the history but no longer count toward progress. Incomplete history makes progress unavailable.
-- **Needs attention** in Overview collects blockers, decisions, approvals and waiting sessions. Choose **Go to session** to inspect the context and respond. Waiting does not imply a permission request, and mail does not grant approval. New reports use `[task:N]` to reference the assignment’s mail sequence. Older reports without a number apply to that teammate’s latest assignment.
-- **Board** starts with the latest 40 messages in chronological order. Choose **Load earlier** to read further back. Filter by sender or recipient and tag, or search loaded subjects, displayed bodies, relays and message numbers. Filters do not change the graph or your recipient. Choose one recipient in the composer. An @name in the body does not forward the message. Switching views within the same Run keeps your draft. Queued or read mail does not establish completion.
-- **Members** lists each assignment, terminal status, agent type and sent count when available. Expand a row for sent and received counts, session details and actions. Choose **Go to session** to handle approvals in the original terminal. Check the teammate’s report before marking work complete.
-- **Graph** places the coordinator in the center. Arrows connect senders to recipients in the latest 200 messages, including registrations. Replay follows the recorded sender and recipient in sequence. You can stop it at any time.
+**Background checks (off by default).** To remind the coordinator when work stalls, open the target swarm in the sidebar, expand **Overview → Background checks**, verify the coordinator and select **Allow automatic coordinator reminders**. Each Run has its own setting. A split cannot change it. **Reminders write native mail and may wake an agent and consume credits.** Closing the sidebar leaves checks running while the plugin worker is active. Clear the same checkbox to stop them.
+
+The worker shares the 30-second scan. It looks for open tasks after all turns end, a turn ending without a final report, unresolved blockers, an offline owner or all tasks reported done without a later delivery marker. At least three quiet minutes must pass before a reminder can be sent. Each Run groups findings into at most one message per 15 minutes. The same unresolved item gets no periodic repeats. Automatic mail pauses for the whole Run if any active assignment needs approval or your decision, or a teammate is waiting or has unknown status. Reminders contain only preset text and assignment numbers, without original message bodies.
+
+Archiving pauses checks. Incomplete history or uncertainty about whether the coordinator can be woken prevents sending. If the binding changes, verify the new coordinator, then turn checks off and back on. If a change is unconfirmed, check the current setting again. If settings are unavailable, choose **Try turning checks off** and verify the result. Search the Board for `[stall] Agent Swarm Monitor` to review reminders. If a delivery marker is missing, confirm what was actually delivered before repeating any work.
+
+**Explore the four views.** Select a swarm in the sidebar. Choose **Open right** to use the same views in a wider pane. The Run title, participant count, messages loaded and start time stay visible as you switch views.
+
+**Who counts as a participant?** The list and detail views count the entire Run, including the coordinator, members with no mail, historical registrations and addresses outside the roster. Mail sent from this installation or a valid coordinator relay includes **You** once. Incomplete history leaves the total unknown. Only verified online recipients on the current roster can receive mail.
+
+- **Overview** groups tasks under **Open** and **Closed**, with owners, dependencies and counts for to do, working, blocked and done. Expand the Run ID to inspect it. If there are no tasks, open the Board to check the mail. A teammate can own several tasks. The first assignment number identifies the task. Reports reference the current round. Expand **History & evidence** for development, review, return reasons, fixes, rechecks, tests and delivery. Only the latest round counts. Withdrawn and superseded tasks are excluded. Done includes self-reports. Independent acceptance and coordinator delivery have separate labels. Incomplete history hides progress.
+- **Write scopes** appear on tasks. For overlapping active writes in the same workspace, look up the other task and owner, plus the Run ID for another swarm. Read-only work reserves no writes. Warnings do not lock files. Ask the coordinator to resolve conflicts, unknown scopes or incomplete cross-Run checks before writing. **Needs attention** in Overview collects this swarm’s blockers, decisions, approvals and waiting sessions.
+- **Board** shows the latest 40 messages in chronological order. Choose **Load earlier** to expand the search window and check truncation notices. Categories include assignments, collaboration, questions, decisions, completion, blockers, reviews and fixes. Search loaded subjects, displayed bodies, relays, routes and numbers. Open **Filters** to combine sender or recipient, task, category and **Peers only**. Choose **Clear** to reset the filters. You can filter by historical participants and anonymous endpoints. Select a shortened terminal ID to reveal and copy the full address. Filters leave the graph and recipient unchanged. Choose **View context** to check the original, then reply to select the verified online sender or pick one recipient manually. Review and send explicitly. An @name in the body does not forward mail. Replies and view changes preserve the draft within a Run. When no verified recipient is online, sending controls collapse and any draft stays visible as read-only. Changing Runs clears the draft. Queued or read mail does not establish completion.
+- **Members** shows sent (↑) and received (↓) counts across the Run’s native mail. Relays add no extra messages. Incomplete history leaves counts unknown. Historical participants and unverified addresses are read-only. Expand a verified member’s row for assignments, terminal status, agent type when available, session details and actions. Choose **Go to session** to handle approvals in the original terminal. Check the teammate’s report before marking work complete. Expand **Role history** to see changes. After a replacement takes over, the old address is retired and its history remains.
+- **Supervisor** (`S`) identifies a unique source terminal from the coordinator’s readiness message and its matching reply in complete history. This read-only role does not add a recipient. Unverified addresses retain a question mark.
+- **Graph** centers on the coordinator. It shows direction, recipient highlights and activity for the latest 200 messages including registrations. Drag nodes to save a layout per Run. Click a connection to see mail between the pair. Loading earlier mail on the Board leaves the replay window unchanged.
+
+**Adjust the view.** Open **Advanced → View options** at the top right of the graph. Check the 200-message window there or choose **Reset layout**. Select **Hide reported done** or **Hide idle/offline** to filter teammates. A dot beside **Advanced** and **View options** indicates an active filter.
+
+**Read historical connections.** Replay remains available after the coordinator terminal is unbound. With complete history and a single terminal sending valid registrations, the graph groups that terminal and the Run mailbox under the coordinator and retains registered aliases. Unregistered endpoints and those unresolved because of conflicting or truncated records get separate anonymous labels. Clicking a connection only opens mail history. Inferred identities confer no authority to contact the former coordinator or inferred members, assign work or approve actions. The graph never infers user relays.
+
+**Replay.** Select **Replay** at the top right of the graph to start at the first event. The same button lets you pause, resume or play again after playback stops on the last event. Progress shows the current position and total event count.
+
+- **Find an event.** Open **Advanced**, enter a whole number from 1 to the total in **Event number**, then press Enter or choose **Jump**. Numbers follow the current replay window. Relays count separately, so positions can differ from native mail numbers. Jumping or choosing **Previous** or **Next** pauses playback. A single event can play and replay with jumping and stepping disabled.
+- **Change speed.** Under **Advanced**, choose 0.5, 1, 2, 4, 5, 10 or 20×. The default is 5×. Changes apply immediately and keep paused playback paused.
+- **Return to current activity.** Choose **Advanced → Go live** to follow incoming mail or **To latest** when the coordinator is unbound. Incoming mail preserves your position until that event leaves the window. Switching Runs also stops replay. With **No events**, replay and GIF export are disabled. View options remain available.
+
+**Export a GIF.** Choose the replay position and visible nodes, then open **Advanced → GIF** to check the message count and first and last message numbers. Only one of **GIF** and **View options** can be open at a time. The export covers up to the last 20 messages through this frame with both endpoints visible. Generation is disabled when only relays remain or no messages qualify. The file is generated locally and omits bodies and relays. Review visible names, message numbers and directions before sharing.
+
+Generating pauses playback. Collapsing the GIF controls keeps generation running. Once ready, choose save. The sidebar opens the host save dialog. In a split, check your browser after **Download requested**. Retry generation if it fails. If saving fails or you cancel the dialog, save again without regenerating. Changes to the layout or exported sequence require a new GIF.
+
+**Coordinator terminal unbound.** The swarm and its history remain visible. With no verified recipient online, the header shows **Unbound · Read only**. Detachment alone counts as neither pending nor unknown and does not automatically bind another session.
 
 **Offline members.** Closed or disconnected terminals show **Offline**. Failed or incomplete lookups and unverified identities show **Unknown**. Neither allows messaging or focusing that member. History, archiving and restoring remain available. When the coordinator is unavailable, existing splits remain readable and other verified members are still reachable, but you cannot open a new split. The plugin rechecks the target before sending, focusing or opening a split. If a recipient disappears or the session changes, refresh and select again. Your draft stays with you and is never redirected automatically. Online does not guarantee the agent is ready.
 
@@ -98,7 +129,7 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 
 The coordinator puts the summary in the first necessary handoff, including an initial assignment. Without a handoff there is no relay. The Board shows it before the original message. Graph replay covers the latest 200. The coordinator skips sensitive content, questions that only seek information, notifications, launch prompts, panel messages, its own decisions and requests with unclear origins or Run targets. It never searches chat history to reconstruct requests.
 
-**Keep the split URL private.** Its fragment contains a bearer token for this Run. Anyone with the token and local access can read mail, send messages and focus sessions. The server listens on `127.0.0.1` and closes after five minutes without authorized requests. Reopen the pane from the sidebar if it disconnects.
+**Keep the split URL private.** Its fragment contains a bearer token for this Run. Anyone with the token and local access can read mail, send messages, focus sessions and save this Run’s layout. The server listens on `127.0.0.1` and closes after five minutes without authorized requests. Reopen the pane from the sidebar if it disconnects.
 
 <details>
 <summary>Agent Swarm v0.3.0 screenshots</summary>
@@ -114,9 +145,9 @@ The coordinator puts the summary in the first necessary handoff, including an in
 ## Data and history
 
 - The worker passes outgoing message bodies and split URLs as CLI arguments. Local process inspection or diagnostics may expose them. Hide the address bar in screenshots and redact logs before sharing.
-- Archiving uses `storage:own` to keep preferences in the plugin’s private local storage across restarts. Each archived Run uses one key containing its ID with the value `true`. Restoring the Run removes that key. Orca 1.4.327 allows 1,024 keys per plugin.
+- Archiving uses `storage:own` to keep preferences in the plugin’s private local storage across restarts. Each archived Run uses one key containing its ID with the value `true`. Restoring the Run removes that key. Orca 1.4.327 allows 1,024 keys per plugin. Per-Run layouts (names and coordinates) and alert deduplication digests also use private storage.
 - Orca stores Run mail. The sidebar reads marked, non-legacy Runs whose objectives start with `[orca-swarm] ` including the trailing space. This prefix and the registration subject `orca-swarm:member` are internal protocol fields preserved for existing swarms. Invoke the skill as `agent-swarm`. A Run view can include mail from all its mailboxes. Direct delivery gives no privacy guarantee within the Run. Keep secrets out of briefs and messages.
-- Panel messages use `plugin:PLUGIN_KEY` as their sender. A sender label alone cannot authenticate a person or authorize a new action. Only messages from the current plugin installation show **You** as the sender. Messages from other installations and older sender addresses show the original address.
+- Panel messages use `plugin:PLUGIN_KEY` as their sender. A sender label alone cannot authenticate a person or authorize a new action. Only manually sent mail from the current plugin installation shows **You** as the sender. Messages from other installations and older sender addresses show the original address.
 - To rebuild the roster, the worker reads up to 200, 800, 3,200 or 12,800 messages as needed. The first valid registration binds a name to a terminal within a Run. If the roster is incomplete, contact only the verified coordinator until the history can be checked.
 - For earlier mail, replace R with the bare Run ID and increase the limit as needed. Reading the inbox leaves unread status intact. Orca determines how much history remains available.
 
@@ -131,7 +162,7 @@ If a Run is missing, check the objective prefix and the active installation. If 
 
 For local checks run `npm test` and `orca plugin check . --json`. With Playwright and Chromium available, run `node test/ui.mjs`. Set `CHROMIUM` for the executable and `SHOTS` for optional screenshots. The browser tests simulate the host bridge. Verify desktop permissions, navigation and split layout separately.
 
-See the [native mail protocol](docs/native-cli.md) and [community release checklist](docs/marketplace.md) in Chinese.
+See the [native mail protocol](docs/native-cli.md#assignment-protocol) and the [community release checklist](docs/marketplace.md) (Chinese).
 
 ## Acknowledgments
 

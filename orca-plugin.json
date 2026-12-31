@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-swarm",
   "name": "Agent Swarm",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Start a team in your existing Orca conversation with the companion skill. Reuse teammates across tasks, track blockers and message agents directly from the sidebar.",
   "license": "MIT",
   "icon": "assets/icon.png",
@@ -26,9 +26,11 @@
   ],
   "engines": { "orca": ">=1.4.327" },
   "execution": "trusted-worker",
-  "capabilities": [{ "kind": "storage:own" }],
+  "capabilities": [{ "kind": "storage:own" }, { "kind": "notifications:show" }],
   "main": "worker.mjs",
   "contributes": {
+    "commands": [{ "id": "openSwarm", "title": "Open Agent Swarm" }],
+    "statusBarItems": [{ "id": "pending", "text": "Swarm …", "icon": "bell", "command": "openSwarm" }],
     "panels": [
       {
         "id": "swarm",

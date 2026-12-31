@@ -116,6 +116,7 @@ Use your file tool to write the complete body as UTF-8 in a new, owner-only temp
 
 ```text
 agent-swarm:directive {"id":"d-001","summary":"Ask product and design to review the list layout."}
+agent-swarm:task {"role":"Layout reviewer","stage":"review","dependsOn":[],"read":["src"],"write":[]}
 Communicate in LANGUAGE. Review the list at 320 px without editing files. Share findings with design and report evidence to the coordinator.
 ```
 
@@ -129,18 +130,36 @@ Check the receipt and Run inbox. Only the first valid occurrence of each ID in R
 
 ## Launch and register a teammate
 
-Only the target coordinator registers missing teammates after checking the roster. Launch one at a time and verify placement. Use the prompt for routing and the registration body for one self-contained assignment. Include dependencies, collaborators, file boundaries, restrictions, language and required evidence.
+Prepare BODY_PATH following **Track assignments in native Run mail**. Only the target coordinator registers missing teammates after checking the roster. Launch one at a time and verify placement. Use the prompt for routing and the registration body for one self-contained assignment. Include dependencies, collaborators, file boundaries, restrictions, language and required evidence.
 
 Distinguish standing restrictions from limits you set for one assignment. State when each temporary limit ends. Never shorten a user restriction. When the user changes authorization, cite the verified instruction in a fresh handoff, identify the specific limit it changes and preserve all other limits. For example, after an explicit commit request, tell the original author which reviewed files to commit in W, what to exclude and how to report the commit ID and changed paths. A local commit grants no permission to push.
 
 ```sh
 orca agent launch --environment local --agent TYPE --worktree "TARGET" --surface terminal --prompt 'You are Agent Swarm teammate api in Run R, workspace W. Communicate in LANGUAGE. Read FILE and follow Handle mail. Verify your placement and registration before acting. If registration has not arrived, end your turn and wait for Orca.' --json
-orca orchestration send --environment local --run R --to T --type handoff --subject orca-swarm:member --payload '{"name":"api"}' --body 'Communicate in LANGUAGE. Review the API for field compatibility in W. Keep this review read-only. Send the interface findings to the frontend owner and report file locations and test evidence to the coordinator.' --full --json
+orca orchestration send --environment local --run R --to T --type handoff --subject orca-swarm:member --payload '{"name":"api"}' --body-file 'BODY_PATH' --full --json
 ```
 
 Use T from the verified launch. For each Run send, check `result.message.id`, `result.message.run_id`, `result.message.to_handle`, sender and contents against the inbox. Recheck the registration. After each new registration, including later additions, follow **Name new terminals**.
 
-Keep one active assignment per teammate. A coordinator `handoff` or `dispatch` starts a new task, replacing any unfinished one. Use `status` for context and `question` for questions about current work. Send follow-up assignments to the same verified handle. For an older report without `[task:N]`, check its evidence against the assignment before relying on it.
+## Track assignments in native Run mail
+
+**Close every stopped assignment.** On recovery and after each blocker, reconcile the latest assignment with the verified owner and any takeover receipt. A finished terminal turn or prose alone never closes work. If unresolved, retain the blocker and verify the next action. Once the owner has confirmed stopping, the coordinator must send the original verified owner a `status` with `[withdrawn] [task:N]` for cancellation or `[transferred] [task:N]` for verified takeover by the source or another external owner. Use the current assignment sequence N, include the reason, new owner and evidence for transfer, then verify the receipt and inbox before continuing. Never duplicate a recorded closure, wake a replacement through a stale handle, or claim completion. For same-task roster replacements use the `replaces` / `handoffFrom` protocol below instead of closing the round first. A closure notice is informational only: never resume work on its receipt.
+
+Independent terminals have no managed worker Dispatch lifecycle. Native Task supports dependencies but a passive worker note requires an active Dispatch and status updates alone do not wake teammates. Use the Run inbox for this workflow, with no parallel task store. Follow these rules with or without the sidebar.
+
+For every new assignment, including registration, prepare BODY_PATH as in **Relay a user directive**. Start with this single JSON line (immediately after the optional directive), LF and a nonempty brief in LANGUAGE. Keep the registration payload unchanged.
+
+```text
+agent-swarm:task {"role":"API owner","stage":"develop","dependsOn":[],"read":["docs"],"write":["src/api/**"]}
+Implement the agreed endpoint in W. Keep the interface stable. Report changed paths, checks and remaining risks.
+```
+
+- The first assignment's native sequence is the stable task ID within R. A fresh header creates an additional task, even for a busy teammate. List earlier task IDs in `dependsOn`, keep them unchanged across rounds and verify prerequisite evidence before starting. Use `status` for context and `question` for questions. Include `[task:N]` to link relevant mail to the current assignment sequence N.
+- Declare a short role and exact workspace-relative read and write lists. Empty `write` means read-only. Use slash-separated paths, directories including descendants, `?` for one character, `*` within a segment and `**` as a whole segment for any depth. End directory globs with a slash or `/**`. Avoid absolute paths, parent traversal, links and ambiguous case. Limit each list and dependencies to 64 entries, each path to 256 characters, role to 120 and header to 8192. Compare all pending, working and blocked writes in W, including your own and other Runs verified in W. Verify both coordinators and writers against the live workspace. Share only the conflicting Run ID, task ID and alias across Runs. Keep mail, paths and evidence in their originating Run. This is advisory. Resolve any overlap, unknown scope or ambiguous filesystem alias with the coordinator before writing. A missing range never means safe.
+- Report `[working] [task:N]` by status when starting or resuming, then follow **Handle mail**. Include concrete evidence with each report. A member's `[done]` is a self-report. Verify actual results before moving on. Completion releases this round's write range. To withdraw active work, first confirm it has stopped, then send a coordinator status to its verified owner with `[withdrawn] [task:N]` and the reason.
+- To continue the same task, add `"replaces":N` to the header, using the latest assignment sequence. Verify the previous round has settled or paused. Preserve the original task, evidence, restrictions and remaining work in the brief. Record every return reason first. Use `develop` → `review` → `fix` → `recheck` → `test` as applicable. On review or test failure report `[blocked]` with reproduction and evidence, return fixes to the original author first and repeat independent checks. Review, recheck and test require an independent read-only teammate after successful work. No author or fixer may accept their own work, including under another identity. After a verified independent test pass, the coordinator records delivery by sending a status with `[delivered] [task:N]` and evidence to that tester. Never label an unchecked result accepted.
+- On loss of contact freeze the old route. Reconcile the Run inbox, worktree, outstanding changes and any still-running writes. Verify that the old writer has stopped. Verify the replacement's distinct identity, fresh alias and handle in W before registration and read back the binding. The first successful transfer retires the entire old address. Transfer each active task once using the same stage, `"replaces":N` and `"handoffFrom":"api"` (old alias). Retain or reduce the exact read and write lists. Include evidence, unfinished steps and limits. Do not send to the old address, duplicate an uncertain handoff or expand authority. Stop and escalate if anything is uncertain.
+- Reject malformed or stale envelopes and reconcile through the verified coordinator. For legacy mail only, an unmarked coordinator handoff or dispatch replaces that member's last unfinished legacy assignment. Treat its ranges as unknown. Verify any old unnumbered report against the latest legacy brief before relying on it. Never infer acceptance from a title, presence or read receipt. Permission prompts must be resolved in the original native session.
 
 ## Name new terminals
 
@@ -160,6 +179,6 @@ Use one stable prefix for the Run, including teammates added later. Use the conf
 4. Report to `run:R` with your alias, one outcome (`[done]` or `[blocked]`) and `[task:N]` in the subject. Replace N with the native `sequence` of the coordinator's assignment to you (including initial registration), not the report or a peer message. Verify it in the Run inbox. For a blocker needing a user choice add `[decision]`; for an explicit permission request add `[approval]`. Put the specific question or blocker first in the body. These tags grant no authority. Route decisions to the user through the coordinator; never approve on the user's behalf. Check the receipt, retain your registration and end your turn without polling. The coordinator resumes **Manage the Run** on each report, checking that it refers to the current assignment. Queued or read mail never proves execution.
 
 ```sh
-orca orchestration send --environment local --run R --to T --type handoff --subject 'API review' --body 'Communicate in LANGUAGE. Verify nullable fields and share the evidence.' --full --json
+orca orchestration send --environment local --run R --to T --type handoff --subject 'API review' --body-file 'BODY_PATH' --full --json
 orca orchestration send --environment local --run R --to run:R --type handoff --subject '[done] [task:N] api' --body 'Report results, paths, verification evidence and unresolved issues.' --full --json
 ```

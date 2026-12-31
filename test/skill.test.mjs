@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   realpathSync, rmSync, writeFileSync, copyFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,6 +45,7 @@ function pluginCopy(version, skill, publisher) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "swarm-skill-plugin-")));
   mkdirSync(join(root, "skills", "agent-swarm"), { recursive: true });
   copyFileSync(new URL("../board.mjs", import.meta.url), join(root, "board.mjs"));
+  copyFileSync(new URL("../patrol.mjs", import.meta.url), join(root, "patrol.mjs"));
   copyFileSync(new URL("../worker.mjs", import.meta.url), join(root, "worker.mjs"));
   writeFileSync(
     join(root, "orca-plugin.json"),
@@ -404,7 +405,7 @@ test("目的地、凭据校验与分屏隔离均不触达本机技能目录", as
   const map = await repoWorker.serve("run-1", request);
   t.after(() => map.server.close());
   const { origin, hash } = new URL(map.url);
-  for (const action of ["skillCheck", "skillInstall", "skillUpdate"]) {
+  for (const action of ["skillCheck", "skillInstall", "skillUpdate", "skillRemove"]) {
     const response = await fetch(origin + "/board", {
       method: "POST",
       headers: { origin, authorization: "Bearer " + hash.slice(1) },
@@ -414,4 +415,88 @@ test("目的地、凭据校验与分屏隔离均不触达本机技能目录", as
     assert.match(await response.text(), /unavailable/);
   }
   assert.ok(!existsSync(join(home, ".agents")));
+});
+
+test("客户端检测只提示配置或可执行文件，共享客户端仅产生一个写入目标", async t => {
+  const home = tempHome(t);
+  const request = startWorker(t);
+  const previous = process.env.PATH;
+  process.env.PATH = home;
+  t.after(() => { process.env.PATH = previous; });
+  mkdirSync(join(home, ".codex"));
+  writeFileSync(join(home, process.platform === "win32" ? "omp.cmd" : "omp"),
+    "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const { targets } = await request({ action: "skillCheck" });
+  assert.deepEqual(targets.map(item => item.clients), [
+    [{ id: "codex", detected: true }, { id: "omp", detected: true },
+      { id: "gemini", detected: false }],
+    [{ id: "claude", detected: false }],
+  ]);
+  assert.ok(!existsSync(agentsDir(home)));
+  await request({ action: "skillInstall", destination: "claude", token: targets[1].token });
+  assert.equal((await request({ action: "skillCheck" })).targets[1].clients[0].detected, false);
+  writeFileSync(join(home, ".claude", "settings.json"), "{}");
+  assert.equal((await request({ action: "skillCheck" })).targets[1].clients[0].detected, true);
+});
+
+test("移除拒绝硬链接、修改的清单、跨路径副本与确认后改变的文件", async t => {
+  const home = tempHome(t);
+  const request = startWorker(t);
+  const check = async () => (await request({ action: "skillCheck" })).targets;
+  const [missing] = await check();
+  await request({ action: "skillInstall", destination: "agents", token: missing.token });
+  const [current] = await check();
+  const remove = (target = current) =>
+    request({ action: "skillRemove", destination: target.id, token: target.token });
+  const dir = agentsDir(home);
+  const marker = join(dir, markerName);
+  const original = readFileSync(marker);
+  const skill = join(dir, "SKILL.md");
+  const alias = join(home, "link");
+  for (const path of [skill, marker]) {
+    linkSync(path, alias);
+    assert.equal((await check())[0].reason, "linked");
+    await assert.rejects(remove(), /out of date/);
+    rmSync(alias);
+  }
+  mkdirSync(claudeDir(home), { recursive: true });
+  for (const file of [markerName, "SKILL.md"])
+    copyFileSync(join(dir, file), join(claudeDir(home), file));
+  const [, copied] = await check();
+  assert.equal(copied.reason, "owner");
+  await assert.rejects(remove(copied), /out of date/);
+  writeFileSync(marker, JSON.stringify({ ...JSON.parse(original), version: "0.0.1" }) + "\n");
+  assert.equal((await check())[0].state, "conflict");
+  await assert.rejects(remove(), /out of date/);
+  writeFileSync(marker, original);
+  writeFileSync(skill, "keep");
+  await assert.rejects(remove(), /out of date/);
+  assert.equal(readFileSync(skill, "utf8"), "keep");
+  writeFileSync(skill, bundledSkill);
+  assert.equal((await remove()).state, "missing");
+  assert.deepEqual(lastEntries(join(home, ".agents", "skills")), []);
+  assert.deepEqual(readFileSync(join(claudeDir(home), "SKILL.md")), bundledSkill);
+  await assert.rejects(remove(), /out of date/);
+});
+
+test("OMP 原生同名文件仅提示，不接管；符号链接不追踪", async t => {
+  const home = tempHome(t);
+  const request = startWorker(t);
+  const check = () => request({ action: "skillCheck" });
+  assert.equal((await check()).ompNative, "missing");
+  const native = join(home, ".omp", "agent", "skills", "agent-swarm");
+  mkdirSync(native, { recursive: true });
+  const file = join(native, "SKILL.md");
+  writeFileSync(file, "native");
+  const { ompNative, targets } = await check();
+  assert.equal(ompNative, "present");
+  assert.deepEqual(targets.map(item => item.id), ["agents", "claude"]);
+  await assert.rejects(request({ action: "skillRemove", destination: "omp",
+    token: targets[0].token }), /supported skill folder/);
+  await request({ action: "skillInstall", destination: "agents", token: targets[0].token });
+  await request({ action: "skillRemove", destination: "agents", token: (await check()).targets[0].token });
+  assert.equal(readFileSync(file, "utf8"), "native");
+  rmSync(native, { recursive: true });
+  symlinkSync(home, native);
+  assert.equal((await check()).ompNative, "unknown");
 });

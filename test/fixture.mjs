@@ -32,7 +32,7 @@ const routes = {
     const n = Number(opt("--limit"));
     if (data.failAbove && n > data.failAbove) reject("history too large");
     const messages = data.mail[opt("--run")].slice(-n).reverse();
-    return { messages, count: messages.length };
+    return { messages, count: messages.length, truncated: !!data.mailTruncated };
   },
   "orchestration send": () => {
     if (data.refuse) reject("terminal_not_found");

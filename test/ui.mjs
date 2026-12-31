@@ -199,6 +199,11 @@ try {
       assert.equal(await page.locator("#sample").innerText(), sample);
       assert.equal(await page.locator("#guide ol code").first().innerText(), "$agent-swarm");
       await page.getByRole("heading", { name: "安装 Skill" }).waitFor();
+      assert.ok(await page.locator("#installCommand").isHidden());
+      assert.ok(await page.locator("#installPrompt").isHidden());
+      await checkLayout("help");
+      await page.locator("#npxInstall summary").click();
+      await page.locator("#aiInstall summary").click();
       await page.locator("#installCommand").waitFor();
       assert.equal(await page.locator("#installCommand").innerText(), command);
       const prompt = await page.locator("#installPrompt").innerText();
@@ -206,7 +211,7 @@ try {
       for (const phrase of ["当前客户端", "作者仓库", "版本标签", "目录镜像", "多份", "问我", "不猜",
         "同名冲突", "不覆盖", "核验", "不要启动蜂巢"]) assert.ok(prompt.includes(phrase), phrase);
       assert.match(await page.locator("#sourceHint").innerText(), /local\.agent-swarm v0\.1\.0/);
-      await checkLayout("help");
+      await checkLayout("install-options");
       await page.locator("#setup summary").click();
       await page.locator("#setup code").first().waitFor();
       assert.ok((await page.locator("#setup").innerText()).includes("~/.agents/skills"));
@@ -246,6 +251,7 @@ try {
   ]) {
     skillSource = { ...local, root, pluginKey: "demo.agent-swarm" };
     await help.click();
+    await page.locator("#npxInstall summary").click();
     await page.locator("#installCommand").waitFor();
     assert.equal(await page.locator("#installCommand").textContent(),
       "npx skills add '" + folder + "' --skill agent-swarm -g --copy");
@@ -253,21 +259,65 @@ try {
     await page.locator("#back").click();
   }
   // Exercise the real worker without putting the local path in screenshots.
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const ompDir = resolve(process.env.HOME, ".omp/agent/skills/agent-swarm");
+  mkdirSync(ompDir, { recursive: true });
+  writeFileSync(resolve(ompDir, "SKILL.md"), "native");
   skillSource = await request({ action: "skillSource" });
   await help.click();
+  await page.locator("#npxInstall summary").click();
   await page.locator("#installCommand").waitFor();
   const installed = await page.locator("#installCommand").textContent();
   assert.ok(installed.includes(resolve("skills/agent-swarm").replaceAll("'",
     process.platform === "win32" ? "''" : "'\"'\"'")));
   assert.ok(installed.endsWith(" --skill agent-swarm -g --copy"));
+  const skillViewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 760 });
   const install = page.locator('[data-skill-action="skillInstall"][data-destination="agents"]');
   await install.click();
+  assert.match(await page.locator("#skillTargets").innerText(), /共享目录/);
+  assert.match(await page.locator("#skillTargets").innerText(), /OMP 默认优先使用原生副本/);
+  assert.match(await page.locator("#skillTargets").innerText(), /omp skill list --json/);
+  await page.locator("#skillCancel").click();
+  assert.equal((await request({ action: "skillCheck" })).targets[0].state, "missing");
+  await install.click();
+  await page.locator("#skillConfirm").click();
   await page.locator('.skillTarget[data-destination="agents"][data-state="current"]').waitFor();
   if (process.env.SHOTS)
     await page.locator("#skillManager").screenshot({ path: resolve(process.env.SHOTS, "skill-manager.png") });
   assert.equal(readFileSync(resolve(process.env.HOME, ".agents/skills/agent-swarm/SKILL.md"), "utf8"),
     readFileSync("skills/agent-swarm/SKILL.md", "utf8"));
   assert.equal(await install.count(), 0);
+  assert.match(await page.locator("#skillNote").innerText(), /已安装到/);
+  await page.locator('[data-skill-action="skillRemove"][data-destination="agents"]').click();
+  await page.locator("#skillConfirm").click();
+  await install.waitFor();
+  assert.match(await page.locator("#skillNote").innerText(), /已移除/);
+
+  // Simulate two copies from the previous four-field receipt format.
+  for (const { id, token } of (await request({ action: "skillCheck" })).targets) {
+    await request({ action: "skillInstall", destination: id, token });
+    const file = resolve(process.env.HOME, "." + id, "skills/agent-swarm/.agent-swarm.json");
+    const { plugin, pluginKey, digest } = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ plugin, pluginKey, version: "0.0.1", digest }) + "\n");
+  }
+  await page.locator("#back").click();
+  await help.click();
+  await page.locator("#skillUpdateAll").click();
+  const review = await page.locator("#skillTargets").innerText();
+  for (const folder of [".agents", ".claude"]) assert.ok(review.includes(folder));
+  const changed = resolve(process.env.HOME, ".claude/skills/agent-swarm/SKILL.md");
+  writeFileSync(changed, "keep edits");
+  await page.locator("#skillConfirm").click();
+  await page.locator('.skillTarget[data-destination="claude"][data-state="conflict"]').waitFor();
+  const report = await page.locator("#skillNote").innerText();
+  assert.match(report, /已更新.*agents.*0\.0\.1 →/);
+  assert.match(report, /claude.*过期/);
+  assert.equal(readFileSync(changed, "utf8"), "keep edits");
+  assert.equal(await page.locator("#skillUpdateAll").count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  assert.equal(readFileSync(resolve(ompDir, "SKILL.md"), "utf8"), "native");
+  await page.setViewportSize(skillViewport);
   await page.locator("#back").click();
   skillSource = local;
   await switchLocale("ja-JP");
@@ -278,6 +328,8 @@ try {
   await sidebarViews("empty-en");
   await page.getByRole("button", {name:"Help"}).click();
   await sidebarViews("help-en");
+  await page.locator("#aiInstall summary").click();
+  await page.locator("#npxInstall summary").click();
   await page.locator("#setup summary").click();
   await sidebarViews("setup-en");
   assert.doesNotMatch(await page.locator("#guide").innerText(), /[一-龥]/);
@@ -320,6 +372,9 @@ try {
   await reload();
   const archive = page.locator('[data-archive="run-3"]');
   const archived = page.locator("#archived"), current = page.locator("#current");
+  const counts = page.locator("#groups .count");
+  assert.deepEqual(await counts.allTextContents(), ["2", "0"]);
+  assert.equal(await page.locator("#resultCount").textContent(), "");
   assert.match(await archive.getAttribute("title"), /归档.*仅整理列表.*复用/);
   assert.equal(await page.locator(".run .archive").count(), 0);
   await sort.selectOption("size");
@@ -340,6 +395,7 @@ try {
   await archive.waitFor({state:"detached"});
   releaseList();
   await staleList;
+  assert.deepEqual(await counts.allTextContents(), ["1", "1"]);
   assert.deepEqual(await runIds(), ["run-1"]);
   assert.equal(await page.locator(".run:focus").count(), 1);
   assert.equal(await page.locator(".suffix").innerText(), "un-1");
@@ -360,6 +416,7 @@ try {
   await page.locator("#noMatches").waitFor();
   assert.equal(await archived.evaluate(e => e === document.activeElement), true);
   assert.equal(preferences.size, 2);
+  assert.deepEqual(await counts.allTextContents(), ["0", "2"]);
   await sidebarViews("all-archived");
   deactivate();
   startWorker();
@@ -390,6 +447,7 @@ try {
   await page.locator("#noMatches").waitFor();
   assert.equal(preferences.size, 0);
   assert.equal(await current.evaluate(e => e === document.activeElement), true);
+  assert.deepEqual(await counts.allTextContents(), ["2", "0"]);
   await current.click();
   await reload();
   assert.deepEqual(await runIds(), ["run-1","run-3"]);
@@ -404,6 +462,32 @@ try {
   });
   const createdAt = Date.UTC(2025, 11, 17, 9, 14, 12), updatedAt = Date.UTC(2026, 0, 3, 6, 28, 47);
   const duplicate = "Offline maps · Navigation and route planning for multilingual city guides";
+  directory = Array.from({ length: 135 }, (_, i) => ({
+    ...row("group-" + i, "Design review " + i, 3, 9, 4), archived: i >= 123,
+  }));
+  await reload();
+  await search.fill("group-120");
+  assert.equal(await page.locator("#resultCount").textContent(), "1 / 123");
+  await archived.press("Space");
+  assert.equal(await page.locator("#resultCount").textContent(), "0 / 12");
+  assert.deepEqual(await counts.allTextContents(), ["123", "12"]);
+  assert.ok(await archived.evaluate(e => e.matches(":focus-visible") && getComputedStyle(e).outlineStyle !== "none"));
+  await search.fill("");
+  await current.press("Enter");
+  for (const lang of ["zh", "en"]) {
+    await switchLocale(lang);
+    await page.setViewportSize({width:280,height:650});
+    const names = lang === "zh" ? ["当前 123", "已归档 12"] : ["Current 123", "Archived 12"];
+    for (const name of names) await page.getByRole("button", {name,exact:true}).waitFor();
+    for (const mode of ["dark","light"]) {
+      await setTheme(mode);
+      await capture(page, "groups-" + lang + "-" + mode);
+      assert.ok(await page.locator("#groups").evaluate(group => {
+        const [a,b] = group.children;
+        return a.offsetWidth === b.offsetWidth && [a,b].every(e => e.scrollWidth <= e.clientWidth);
+      }));
+    }
+  }
   for (const lang of ["zh", "en"]) {
     await switchLocale(lang);
     const zh = lang === "zh";
@@ -540,7 +624,7 @@ try {
   assert.equal(await page.locator("#tasks .assignment.pending").count(), 2);
   assert.match(await page.locator("#attention").innerText(), /@review.*等待用户/s);
   assert.match(await page.locator("#summary").innerText(),/0\/2/);
-  assert.match(await page.locator("#meta").innerText(), /^3 位成员 · 已读取 4 封邮件/);
+  assert.match(await page.locator("#meta").innerText(), /^3 位参与者 · 已读取 4 封邮件/);
   for (const lang of ["zh", "en"]) {
     await switchLocale(lang);
     for (const width of [320,461]) {
@@ -553,10 +637,12 @@ try {
   }
   await switchLocale("zh");
   await page.setViewportSize({width:340,height:880});
+  await page.click("#advancedToggle");
+  await page.selectOption("#rate", "1");
   await page.locator("#replay").click();
   assert.match(await page.locator("#event").innerText(),/#1 .*@coordinator → @api/);
   await page.locator("#event").getByText(/#2 /).waitFor();
-  await page.locator("#replay").click();
+  await page.locator("#goLive").click();
   assert.equal(await page.locator("#event").innerText(),"");
   await page.locator("#replay").click();
   await tab(page,"members");
@@ -569,7 +655,9 @@ try {
   await page.locator("#graph g").first().press("Enter");
   assert.equal(await page.locator("#graph g").first().evaluate(node => document.activeElement === node), true);
   assert.equal(await page.locator("#who").getByText("梳理跨端会话同步").count(), 0);
-  await page.locator("#detail").getByText(/最近 200 封/).waitFor();
+  await page.locator("#viewToggle").click();
+  await page.locator("#tools").getByText(/最近 200 封/).waitFor();
+  await page.locator("#viewToggle").click();
   await tab(page,"board");
   await page.getByRole("textbox", { name: "邮件正文" }).waitFor();
   const recipient = page.getByRole("combobox", { name: "收件人" });
@@ -577,7 +665,8 @@ try {
   const send = page.locator("#send");
   assert.equal(await recipient.inputValue(), "");
   assert.equal(await page.locator("#posts article").count(), 4);
-  assert.match(await page.locator("#count").innerText(), /已读取 4 封邮件/);
+  assert.match(await page.locator("#meta").innerText(), /已读取 4 封邮件/);
+  assert.equal(await page.locator("#count").innerText(), "");
   assert.deepEqual(await page.locator("#posts article").evaluateAll(rows => rows.map(e=>e.dataset.seq)),["1","2","3","4"]);
   await body.fill("@api @all 无收件人");
   assert.equal(await send.isDisabled(), true);
@@ -650,7 +739,7 @@ try {
   await page.locator("#refresh").click();
   await page.locator("#notice").getByText(/加载失败/).waitFor();
   await capture(page, "refresh-error");
-  assert.equal(await recipient.isDisabled(), true);
+  assert.equal(await page.locator("#recipient").isDisabled(), true);
   assert.equal(await page.locator("#split").isDisabled(), true);
   assert.equal(await page.locator("#posts article").count(), 4);
   const autoRefresh = new Promise(resolve => {
@@ -963,6 +1052,7 @@ try {
   assert.equal(await feed.locator("article").count(), 51);
   assert.equal(await page.locator("#older").isVisible(), false);
   const filter = page.locator("#mailMember"), tag = page.locator("#mailTag"), mailQuery = page.locator("#mailSearch");
+  await page.locator("#mailToggle").click();
   await filter.selectOption("api");
   await tag.selectOption("assignment");
   assert.equal(await feed.locator("article").getAttribute("data-seq"), "1");
@@ -997,7 +1087,7 @@ try {
       await switchLocale("en");
       await page.getByText(/Mail history is incomplete/).waitFor();
     }
-    const counts = zh ? "成员数未知 · 已读取 200 封邮件" : "Members unknown · 200 messages loaded";
+    const counts = zh ? "参与者数量未知 · 已读取 200 封邮件" : "Participants unknown · 200 messages loaded";
     for (const view of views) {
       await tab(page, view);
       assert.ok((await page.locator("#meta").innerText()).startsWith(counts));
@@ -1005,9 +1095,12 @@ try {
         assert.equal(await page.locator("#segments i").count(), 0);
         assert.match(await page.locator("#summary").innerText(), zh ? /历史不完整/ : /Progress unavailable/);
       } else if (view === "members") {
-        const total = page.locator("#roster .total");
-        assert.equal(await total.textContent(), "—");
-        assert.equal(await total.getAttribute("aria-label"), zh ? "发件数未知" : "Sent count unknown");
+        const totals = page.locator("#roster .total");
+        assert.ok(await totals.count() > 0);
+        for (const total of await totals.all()) {
+          assert.equal(await total.textContent(), "—");
+          assert.equal(await total.getAttribute("aria-label"), zh ? "收发数未知" : "Sent and received counts unknown");
+        }
       } else if (view === "network") {
         if (!await page.locator("#routes details").evaluate(e => e.open))
           await page.locator("#routes summary").click();
@@ -1088,7 +1181,8 @@ try {
     await page.locator("#event").getByText(zh ? /你 → @coordinator/ : /You → @coordinator/).waitFor();
     assert.notEqual(await dashed.getAttribute("opacity"), "1");
     assert.equal(await solid.getAttribute("opacity"), "1");
-    await page.locator("#replay").click();
+    if (await page.isHidden("#advanced")) await page.click("#advancedToggle");
+    await page.locator("#goLive").click();
   }
   edit(data => {
     for (let seq = 4; seq <= 42; seq++)
@@ -1138,6 +1232,7 @@ try {
   await page.waitForFunction(() => !document.querySelector("#attention button").disabled);
   assert.ok(calls().some(args => args[1] === "switch" && args.includes("term_api")));
   await tab(page,"board");
+  await page.locator("#mailToggle").click();
   await tag.selectOption("approval");
   assert.equal(await feed.locator("article").getAttribute("data-seq"), "46");
   edit(data => {
