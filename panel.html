@@ -367,28 +367,72 @@
     #patrol input { margin: 0; accent-color: var(--brand) }
     #patrolNote { margin: 0 0 6px; text-wrap: pretty }
     #run { display: block; color: var(--quiet); margin-top: 4px }
-    #segments { display: flex; gap: 3px; margin: 8px 0 6px }
+    #overview { container-type: inline-size }
+    #overview #progressHeading { font-size: 14px; margin-bottom: 8px }
+    #attention:not(:empty), #outcome:not(:empty), #summary.emptyWork {
+      background: color-mix(in srgb, var(--fg) 5%, var(--bg));
+      padding: 11px 13px; border-radius: 10px; margin: 0 0 16px;
+    }
+    #attention:not(:empty) { border-inline-start: 2px solid var(--warn) }
+    #attention > div { margin-top: 6px }
+    #attention .row { gap: 4px 8px }
+    #attention .grow { flex-basis: 90px }
+    #attention p, .assignment p { margin: 4px 0 0; white-space: pre-wrap }
+    #attention button, #older, #olderTasks { font-size: 12px; padding: 3px 7px }
+    #attention button, #olderTasks { min-height: 28px }
+    #outcome .row { gap: 5px 8px }
+    #outcome p { margin: 4px 0 0 21px; color: var(--quiet); white-space: pre-wrap }
+    #outcome small { margin-left: auto }
+    #segments { display: flex; gap: 3px; margin: 8px 0 }
     #segments:empty { display: none }
-    #segments i { flex: 1; height: 5px; background: var(--mid); border-radius: 4px }
+    #segments i { flex: 1; height: 4px; background: var(--mid); border-radius: 4px }
     #segments .done { background: var(--fg) }
     #segments .blocked { background: var(--warn) }
     #segments .working { background: color-mix(in srgb, var(--brand) 58%, var(--bg)) }
     #summary { font-size: 12px; font-variant-numeric: tabular-nums }
-    #summary strong { font-weight: 600; color: var(--fg) }
-    #summary.emptyWork { text-align: center; padding: 30px 8px 12px }
+    #summary:not(.emptyWork) { display: flex; flex-wrap: wrap; gap: 4px 12px }
+    #summary strong { font-weight: 600; color: var(--fg); order: 1; margin-left: auto }
     #summary.emptyWork strong { display: block; font-size: 14px; margin-bottom: 4px }
-    #summary button { margin-top: 12px; min-height: 30px }
-    #progressNote { font-size: 12px; margin: 4px 0 12px }
-    #attention:not(:empty) { padding-inline-start: 10px; border-inline-start: 2px solid var(--warn); margin-bottom: 16px }
-    #attention > div { margin-top: 8px }
-    #attention p, .assignment p { margin: 4px 0 0; white-space: pre-wrap }
-    #attention button, #older, #olderTasks { font-size: 12px; padding: 3px 7px }
-    #attention button, #olderTasks { min-height: 28px }
-    #tasks h3 { font-size: 12px; font-weight: 600; margin: 16px 0 0; color: var(--quiet) }
-    .assignment { padding-block: 10px }
-    .assignment + .assignment { border-top: 1px solid var(--soft) }
-    .assignment .row { gap: 4px 7px }
-    .assignment .row small { margin-inline-start: auto; font-size: 12px }
+    #summary button { margin-top: 10px; min-height: 30px; padding: 4px 9px }
+    #progressNote { font-size: 12px; margin: 3px 0 9px }
+    #progressNote p { margin: 0 0 8px }
+    #tasks h3 { font-size: 12px; font-weight: 600; margin: 8px 0 0; color: var(--quiet) }
+    .workGroup { display: grid; grid-template-columns: minmax(0, 17%) minmax(0, 1fr); gap: 14px; padding: 6px 0 }
+    .workGroup + .workGroup { border-top: 1px solid var(--soft) }
+    #tasks .assignment > .undeclared { display: block; color: var(--quiet); margin: -4px 0 7px 24px }
+    #tasks .assignment > .conflict { font-size: 12px; margin: 2px 0 8px 22px }
+    .taskLine .activity { justify-self: center; width: 7px; height: 7px; border-radius: 50%; background: var(--mid) }
+    .taskLine .activity.working { background: var(--fg) }
+    #summary span::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 6px 2px 0; border-radius: 50%; background: var(--mid) }
+    #summary .working::before { background: var(--fg) }
+    #summary .warn::before { background: currentColor }
+    @container (max-width: 640px) {
+      .workGroup { display: block }
+      #tasks h3 { margin: 3px 0 4px }
+    }
+    #overview .taskLine {
+      display: grid; grid-template-columns: 14px minmax(0, min(24%, 140px)) minmax(0,1fr) auto 10px;
+      align-items: center; column-gap: 8px; line-height: 1.5; padding: 7px 2px;
+      border-radius: var(--radius); list-style: none;
+    }
+    .taskLine::-webkit-details-marker { display: none }
+    .taskLine:hover { background: var(--soft) }
+    .taskLine::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg) }
+    details[open] > .taskLine::after { transform: rotate(135deg) }
+    .taskLine b, .taskLine .brief { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+    .taskLine b { font-size: 13px; color: var(--fg) }
+    .taskLine .brief { font-size: 13px }
+    .taskLine .taskState { max-width: 16em }
+    .taskLine .role { display: block; font-size: 11px; font-weight: 400; color: var(--quiet); overflow: hidden; text-overflow: ellipsis }
+    .taskBody { padding: 6px 10px 9px; margin: 0 0 6px 22px; background: var(--soft); border-radius: var(--radius) }
+    .taskBody b { font-size: 12px }
+    @container (max-width: 510px) {
+      #overview .taskLine { grid-template-columns: 14px minmax(0,1fr) auto 10px; row-gap: 2px }
+      .taskLine .brief { grid-area: 2 / 2 / 3 / -1 }
+      .taskLine .taskState { max-width: 10em }
+      .taskLine .role { display: inline; margin-left: 6px }
+      .assignment + .assignment { border-top: 1px solid var(--soft) }
+    }
     .assignment .workInfo { font-size: 12px; margin-top: 6px }
     .assignment details { font-size: 12px; margin-top: 2px }
     .assignment .workInfo:empty { display: none }
@@ -915,11 +959,15 @@
     <div id="detailError" class="warn" role="status"></div>
     <div id="availability" class="dim" hidden></div>
     <section id="overview" role="tabpanel" tabindex="0">
-      <div id="attention"></div>
       <h2 id="progressHeading" data-i18n="assignments"></h2>
+      <div id="attention"></div>
+      <div id="outcome"></div>
       <div id="segments" aria-hidden="true"></div>
       <div id="summary" class="dim"></div>
-      <div id="progressNote" class="dim" data-i18n="progressNote"></div>
+      <details id="progressNote" class="dim">
+        <summary data-i18n="progressHelp"></summary>
+        <p data-i18n="progressNote"></p>
+      </details>
       <details id="patrol" hidden>
         <summary id="patrolTitle" aria-live="polite"></summary>
         <p class="dim" id="patrolNote" data-i18n="patrolNote"></p>
@@ -1197,11 +1245,12 @@
       team: { zh: "成员", en: "Members" },
       network: { zh: "关系图", en: "Graph" },
       assignments: { zh: "任务进度", en: "Task progress" },
+      progressHelp: { zh: "进度说明", en: "How progress is counted" },
       progressNote: { zh: "仅统计最新一轮，完成含自报，撤回、转交和已替换任务除外。", en: "Latest round only. Done includes self-reports. Withdrawn, transferred and superseded tasks are excluded." },
       noTaskMail: { zh: "可在看板查看原始邮件。", en: "Open the board to read the original messages." },
       viewTaskMail: { zh: "查看看板", en: "View board" },
-      workActive: { zh: "未完成", en: "Open" },
-      workPast: { zh: "已结束", en: "Closed" },
+      workOther: { zh: "其他", en: "Other" },
+      workPrevious: { zh: "旧任务", en: "Past tasks" },
       rosterUnknown: { zh: "收发数未知", en: "Sent and received counts unknown" },
       rosterHistory: { zh: "历史登记 · 只读", en: "Historical participant · Read-only" },
       rosterSupervisor: { zh: "监督者 · 只读", en: "Supervisor · Read-only" },
@@ -1660,6 +1709,8 @@
         resetMail();
         taskPages = null;
         $("attention").replaceChildren();
+        $("outcome").replaceChildren();
+        $("progressNote").open = false;
         $("patrolError").textContent = "";
         $("patrol").open = false;
         $("patrol").hidden = true;
@@ -2045,6 +2096,7 @@
           if (canReceive(m)) info.append(focusButton(m));
           else info.append(el("small", stateLabel(m.presence)));
           row.append(info);
+          if (state === "approval") row.append(el("small", t("alertNative")));
           if (task?.needsClosure) row.append(el("p", t("closureHint")));
           if (task) row.append(el("p", "#" + (task.reportSeq ?? task.assignedSeq) + " · " + (task.reason || task.brief || "—")));
           rows.push(row);
@@ -2063,12 +2115,15 @@
       if (task.needsClosure) return t("closureReview");
       return stateLabel(status);
     }
+    function workStage(task) {
+      const key = { develop:"stageDevelop", review:"stageReview", fix:"stageFix",
+        recheck:"stageRecheck", test:"stageTest", deliver:"stageDeliver" }[task.stage];
+      return key && t(key);
+    }
     function workInfo(task, owners) {
       const info = el("div", undefined, owners ? "workInfo" : "");
-      const stage = { develop:"stageDevelop", review:"stageReview", fix:"stageFix",
-        recheck:"stageRecheck", test:"stageTest", deliver:"stageDeliver" }[task.stage];
       const labels = [
-        stage && t(stage), task.role && t("taskRole", task.role),
+        workStage(task), task.role && t("taskRole", task.role),
         task.handoffFrom && t("taskHandoff", task.handoffFrom),
         task.dependsOn?.length && t("taskDepends", task.dependsOn.map(id => "#" + id).join(", ")),
       ].filter(Boolean);
@@ -2078,8 +2133,7 @@
         const scope = el("p", undefined, "scope dim");
         for (const [key, paths] of [["scopeRead", task.read], ["scopeWrite", task.write]]) {
           const value = paths == null ? t("scopeUnknown") : paths.length ? paths.join(", ") : t("scopeNone");
-          scope.append(el("span", t(key) + " · " + value,
-            active && key === "scopeWrite" && paths == null ? "undeclared" : ""));
+          scope.append(el("span", t(key) + " · " + value));
         }
         info.append(scope);
       }
@@ -2120,17 +2174,15 @@
       // A null taskStats explicitly withholds progress. Only older workers omit the key.
       const progress = d.historyComplete === false ? null : "taskStats" in d ? d.taskStats : d.progress;
       const open = new Set([...$("tasks").querySelectorAll("details[open]")].map(node => node.dataset.task));
+      const focused = document.activeElement.closest("#tasks details")?.dataset.task;
+      $("outcome").replaceChildren();
       $("segments").replaceChildren();
       $("tasks").replaceChildren();
       const empty = !progress?.total && !d.tasks.length && !taskPages.tasks.length;
       $("progressHeading").hidden = empty;
       $("progressNote").hidden = !progress?.total;
       $("summary").classList.toggle("emptyWork", empty);
-      $("summary").textContent = !progress ? t("partial") : !progress.total ? t("noCurrentTasks")
-        : d.taskStats ? [t("taskDone", progress.done + "/" + progress.total), t("blocked") + " " + progress.blocked,
-            t("taskWorking") + " " + progress.working, t("taskTodo") + " " + progress.todo].join(" · ")
-        : t("finished", progress.done + "/" + progress.total) +
-          (progress.blocked ? " · " + t("blocked") + " " + progress.blocked : "");
+      $("summary").textContent = !progress ? t("partial") : !progress.total ? t("noCurrentTasks") : "";
       if (empty) {
         $("summary").replaceChildren(el("strong", progress ? t("noWorkers") : t("partial")));
         if (d.posts?.length || d.count) {
@@ -2141,12 +2193,21 @@
           }));
         }
       }
-      if (progress) {
+      if (progress?.total) {
+        $("summary").append(el("strong", t(d.taskStats ? "taskDone" : "finished", progress.done + "/" + progress.total)));
+        const labels = {blocked:"blocked", working:"taskWorking", todo:"taskTodo", pending:"pending"};
         for (const state of d.taskStats ? ["done", "blocked", "working", "todo"] : ["done", "blocked", "pending"]) {
-          if (!progress[state]) continue;
-          const segment = el("i", undefined, state);
-          segment.style.flexGrow = progress[state];
-          $("segments").append(segment);
+          const n = progress[state];
+          if (!n) continue;
+          if (state !== "done")
+            $("summary").append(el("span", t(labels[state]) + " " + n, state === "blocked" ? "warn" : state));
+          // Dense runs use proportional groups so the gaps cannot outgrow the track.
+          const count = progress.total > 40 ? 1 : n;
+          for (let i = 0; i < count; i++) {
+            const segment = el("i", undefined, state);
+            segment.style.flexGrow = n / count;
+            $("segments").append(segment);
+          }
         }
       }
 
@@ -2155,34 +2216,79 @@
       for (const task of [...taskPages.tasks, ...d.tasks]) tasks.set(task.taskId ?? task.assignedSeq, task);
       const owners = new Map([...tasks].map(([id, task]) => [id, task.name]));
       const ordered = [...tasks.values()].sort((a, b) => b.assignedSeq - a.assignedSeq);
-      const groups = new Map([["workActive", []], ["workPast", []]]);
+      const current = [], past = [];
       for (const task of ordered) {
-        const ended = ["withdrawn", "transferred", "superseded", "done"].includes(task.status ?? task.report);
-        groups.get(ended ? "workPast" : "workActive").push(task);
+        const closed = ["withdrawn", "transferred", "superseded"].includes(task.status ?? task.report);
+        (closed ? past : current).push(task);
       }
-      const unknown = groups.get("workActive").some(task => task.write == null);
+      const groups = new Map();
+      for (const task of current) {
+        const key = task.group || "";
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(task);
+      }
+      const named = [...groups.keys()].filter(Boolean);
+      const sections = named.map(key => [key, groups.get(key)]);
+      if (groups.has("")) sections.push([named.length ? t("workOther") : "", groups.get("")]);
+      if (past.length) sections.push([t("workPrevious"), past]);
+      // A report belongs to one task, never to the entire swarm.
+      if (progress?.total && progress.done === progress.total && !$("attention").childElementCount) {
+        const latest = current.filter(task =>
+          (task.status ?? task.report) === "done" && task.reportSeq && task.reason
+        ).sort((a,b) => b.reportSeq - a.reportSeq)[0];
+        if (latest) {
+          const head = el("div", undefined, "row done");
+          head.append(mark(latest), el("b", workStatus(latest)),
+            el("small", "#" + (latest.taskId ?? latest.assignedSeq) + " · @" + latest.name + " → #" + latest.reportSeq));
+          $("outcome").append(head, el("p", latest.reason));
+        }
+      }
+      const unknown = current.some(task => task.report !== "done" && task.write == null);
       if (unknown || d.externalIncomplete) {
         const note = el("p", undefined, "scopeNotice");
         note.textContent = t(unknown && d.externalIncomplete ? "scopeCombined" : unknown ? "scopeRisk" : "scopeIncomplete");
         $("tasks").append(note);
       }
-      for (const [key, group] of groups) {
-        if (!group.length) continue;
-        if (groups.get("workPast").length) $("tasks").append(el("h3", t(key)));
+      for (const [label, group] of sections) {
+        const list = el("div");
+        if (label) {
+          const section = el("div", undefined, "workGroup");
+          section.append(el("h3", label), list);
+          $("tasks").append(section);
+        } else $("tasks").append(list);
         for (const task of group) {
           const row = el("div", undefined, "assignment " + task.report);
-          const head = el("div", undefined, "row");
+          const details = el("details");
+          details.dataset.task = "row-" + (task.taskId ?? task.assignedSeq);
+          details.open = open.has(details.dataset.task);
+          const head = el("summary", undefined, "taskLine");
+          const owner = el("b", "@" + task.name);
+          if (task.role && task.role !== task.name) owner.append(el("span", task.role, "role"));
+          const intro = /^(?:你是|你负责|you are\b|your role\b)/i.test(task.brief?.trim() || "");
+          const fallback = "#" + (task.taskId ?? task.assignedSeq) + (workStage(task) ? " · " + workStage(task) : "");
+          const brief = el("span", task.title || (!intro && task.brief) || fallback, "brief");
+          const icon = task.report === "pending" ? el("span", undefined, "activity " + task.status) : mark(task);
+          head.append(icon, owner, brief, el("span", workStatus(task), "taskState" + (task.report === "blocked" ? " warn" : "")));
           const seq = (task.taskId ? t("taskRound", task.assignedSeq) : "#" + task.assignedSeq) +
             (task.reportSeq ? " → #" + task.reportSeq : "");
-          if (task.taskId) head.append(el("b", "#" + task.taskId));
-          else head.append(mark(task));
-          head.append(el("b", "@" + task.name), el("span", workStatus(task), "tag " + task.report), el("small", seq));
-          row.append(head, el("p", task.brief || "—", "brief"));
-          if (task.reason && task.reason !== task.brief) row.append(el("p", task.reason, "brief dim"));
-          row.append(workInfo(task, owners));
-          if (task.history?.length) row.append(evidence(task, open.has(String(task.taskId))));
-          $("tasks").append(row);
+          const body = el("div", undefined, "taskBody");
+          body.append(el("b", (task.taskId ? "#" + task.taskId + " · " : "") + "@" + task.name + " · " + seq),
+            el("p", task.brief || "—"));
+          if (task.reason && task.reason !== task.brief) body.append(el("p", task.reason, "dim"));
+          const info = workInfo(task, owners);
+          const conflict = info.querySelector(".conflict");
+          body.append(info);
+          if (task.history?.length) body.append(evidence(task, open.has(String(task.taskId))));
+          details.append(head, body);
+          row.append(details);
+          if (group !== past && task.report !== "done" && task.write == null) row.append(el("small", t("scopeWrite") + " · " + t("scopeUnknown"), "undeclared"));
+          if (conflict) row.append(conflict);
+          list.append(row);
         }
+      }
+      if (focused) {
+        const target = [...$("tasks").querySelectorAll("details")].find(node => node.dataset.task === focused);
+        target?.querySelector("summary").focus({preventScroll:true});
       }
       $("olderTasks").hidden = !taskPages.before;
     }

@@ -318,6 +318,47 @@ function conflicts(tasks) {
   }
 }
 
+// Keep optional metadata outside the strict task object so earlier clients
+// still recognize the assignment. Only consume a header with a brief after it.
+function header(body, prefix) {
+  if (!body.startsWith(prefix)) return;
+  const end = body.indexOf("\n");
+  if (end < 0 || end > 8192 || !body.slice(end + 1).trim()) return;
+  const line = body.slice(prefix.length, end);
+  try {
+    const data = JSON.parse(line);
+    if (!data || typeof data !== "object" || Array.isArray(data)) return;
+    const keys = Object.keys(data);
+    if (!keys.length || line.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length !== keys.length + 1)
+      return;
+    return { data, keys, rest: body.slice(end + 1) };
+  } catch {
+    return;
+  }
+}
+
+function validLabel(value, limit) {
+  return typeof value === "string" && value.trim() && [...value].length <= limit &&
+    !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(value);
+}
+
+function taskDisplay(body) {
+  const info = header(body, "agent-swarm:display ");
+  if (!info || /^[ \t]*agent-swarm:(?:display|workspace)/m.test(info.rest)) return { body };
+  if (!info.keys.every(key => (key === "title" || key === "group") &&
+      validLabel(info.data[key], key === "title" ? 80 : 40))) return { body };
+  return { ...info.data, body: info.rest };
+}
+
+const workspaceLine = /^[ \t]*agent-swarm:workspace/m;
+function targetHeader(body) {
+  const info = header(body, "agent-swarm:workspace ");
+  if (!info || info.keys.length !== 1 || workspaceLine.test(info.rest)) return;
+  const id = info.data.worktreeId;
+  if (validLabel(id, 8192) && id.trim() === id && !id.startsWith("id:"))
+    return { id, rest: info.rest };
+}
+
 // Only the coordinator's exact envelope is stateful. Invalid envelopes
 // stay ordinary mail, never fall through to the legacy replacement rule.
 function assignment(body, owner, rounds, ids) {
@@ -419,6 +460,7 @@ function roster(r, messages, previous) {
     assignedSeq: null,
   };
   const members = previous ? structuredClone(previous.members.slice(1)) : [];
+  let ambiguous = previous?.members[0].ambiguousRegistration ?? false;
   const byAddress = new Map(members.map((m) => [m.address, m]));
   const names = new Set(members.map((m) => m.name));
   // Keep only counts for terminals seen before registration, never report markers.
@@ -456,7 +498,9 @@ function roster(r, messages, previous) {
     const from = !lead.handle && row.from_handle === address
       ? undefined : byAddress.get(row.from_handle);
     let to = byAddress.get(row.to_handle);
-    const name = from === lead && !to ? registration(row) : undefined;
+    const claim = from === lead ? registration(row) : undefined;
+    const name = !to ? claim : undefined;
+    if (claim && (to || names.has(claim))) ambiguous = true;
     if (name && !names.has(name)) {
       to = {
         name,
@@ -466,6 +510,8 @@ function roster(r, messages, previous) {
         registrationId: row.id, retired: false, role: "", roleHistory: [],
         ...(unbound.get(row.to_handle) ?? { sent: 0, received: 0 }),
       };
+      // null is an unverified declaration, distinct from a legacy registration.
+      if (workspaceLine.test(row.body)) to.expectedWorkspace = null;
       unbound.delete(row.to_handle);
       names.add(name);
       byName.set(name, to);
@@ -527,7 +573,14 @@ function roster(r, messages, previous) {
       }
       const spec = assignment(relay?.body ?? row.body, to.name, rounds, ids);
       if (!spec || !sequence(row.sequence) || rounds.has(row.sequence)) continue;
-      const { body, prior, ...fields } = spec;
+      const { body: raw, prior, ...fields } = spec;
+      const target = name && spec.role && targetHeader(raw);
+      if (target) {
+        if (typeof row.payload === "string" &&
+            row.payload.replace(/"(?:[^"\\]|\\.)*"/g, "").split(":").length !== 2) ambiguous = true;
+        to.expectedWorkspace = target.id;
+      }
+      const { body, ...display } = spec.role ? taskDisplay(target ? target.rest : raw) : { body: raw };
       if (!spec.role) {
         const legacy = latestTask.get(to.name);
         if (legacy && !legacy.role && active(legacy)) {
@@ -544,7 +597,7 @@ function roster(r, messages, previous) {
         }
       }
       const task = {
-        ...fields, name: to.name, brief: snippet(body),
+        ...fields, ...display, name: to.name, brief: snippet(body),
         assignedSeq: row.sequence, taskId: prior?.taskId ?? row.sequence,
         status: "todo", report: "pending", reportSeq: null, attention: null, reason: null,
         history: prior?.history ?? [],
@@ -583,6 +636,13 @@ function roster(r, messages, previous) {
       reports.set(row.id, parsed.attention ?? parsed.report);
     }
   }
+  // The first registration fixes the execution workspace for the entire
+  // Run. An incomplete or contradictory roster must not fall back to legacy.
+  if (ambiguous) lead.ambiguousRegistration = true;
+  const crew = members.slice(1);
+  const targets = new Set(crew.map(m => m.expectedWorkspace));
+  if ((targets.size > 1 || ambiguous) && crew.some(m => m.expectedWorkspace !== undefined))
+    for (const m of crew) m.expectedWorkspace = null;
   const tasks = [...rounds.values()];
   for (const task of tasks) {
     const member = byName.get(task.name);
@@ -703,8 +763,11 @@ function chineseHandshake(body, run, lead, source) {
       if (/^\p{Script=Han}+ [A-Za-z]+=\S+$/u.test(tail[0]) && /^[A-Za-z]+=\S+$/.test(tail[1]))
         tail.splice(0, 2);
       const [origin, location] = tail;
+      // Launch details may start on the next line after the complete H/S pair.
+      // Keep checking duplicate fields against the entire message above.
+      const locationLine = location?.split(/\r?\n/, 1)[0];
       if (!/^源是(?:\p{Script=Han}+\s+)?(?:[A-Za-z]+\s+)?终端 H=term_[\w-]+$/u.test(origin) ||
-          !origin.endsWith("H=" + source) || !field("S") || location !== "源工作区 S=" + field("S"))
+          !origin.endsWith("H=" + source) || !field("S") || locationLine !== "源工作区 S=" + field("S"))
         return;
     }
   }
@@ -719,16 +782,18 @@ function supervisorEvidence(r, rows, prior) {
   for (const row of rows) {
     const from = row.from_handle, to = row.to_handle;
     if (typeof row.body !== "string") continue;
-    if (row.subject === "Agent Swarm result" && row.type === "handoff" &&
+    const localized = row.subject === "Agent Swarm 就绪核验";
+    if ((row.subject === "Agent Swarm result" || localized) && row.type === "handoff" &&
         terminal(from) && terminal(to) && from !== to &&
         handshakeRefs(row.body, r.id, from, to)) {
       const workspace = chineseHandshake(row.body, r.id, from);
-      if (!workspace && !/\breadiness\b/i.test(row.body)) continue;
-      pending.set(row.id, { lead: from, source: to, workspace });
+      // Historical localized subjects require structured Chinese evidence.
+      if (!workspace && (localized || !/\breadiness\b/i.test(row.body))) continue;
+      pending.set(row.id, { lead: from, source: to, workspace, subject: row.subject });
     } else if (row.thread_id && pending.has(row.thread_id)) {
-      const { lead, source, workspace } = pending.get(row.thread_id);
+      const { lead, source, workspace, subject } = pending.get(row.thread_id);
       if (from !== source || (to !== "run:" + r.id && to !== lead) ||
-          row.subject !== "Re: Agent Swarm result" ||
+          row.subject !== "Re: " + subject ||
           !handshakeRefs(row.body, r.id, lead, source)) continue;
       if (workspace) {
         if (row.type !== "status" ||
@@ -1222,18 +1287,26 @@ export function openBoard(locale) {
     if (m.name === "coordinator" && detached(r))
       return unavailable("unbound");
     if (!m.handle || !terminals) return unavailable("unknown");
+    let sourceBinding;
+    if (m.expectedWorkspace !== undefined) {
+      if (!m.expectedWorkspace || !terminal(r.coordinator_handle)) return unavailable("unknown");
+      const lead = presence(r, { handle: r.coordinator_handle, name: "coordinator" }, { terminals, agents });
+      if (!lead.binding || lead.workspace === m.expectedWorkspace) return unavailable("unknown");
+      sourceBinding = lead.binding;
+    }
     const t = terminals.get(m.handle);
     if (t === undefined || t?.connected === false || t?.orphaned) return unavailable("offline");
     const a = agents?.get(m.handle);
     const coordinator = terminals.get(r.coordinator_handle);
     if (t?.connected !== true || !a?.agent || !t.worktreeId || t.worktreeId !== a.worktreeId ||
-        (coordinator?.worktreeId && coordinator.worktreeId !== t.worktreeId) ||
+        (m.expectedWorkspace !== undefined ? m.expectedWorkspace !== t.worktreeId :
+          coordinator?.worktreeId && coordinator.worktreeId !== t.worktreeId) ||
         (t.agentIdentity && t.agentIdentity !== a.agent) || (!t.incarnationId && !a.orcaSessionId))
       return unavailable("unknown");
     // Compare the selected live instance, not just its reusable display name or Run address.
     const binding = createHash("sha256").update(JSON.stringify([
       r.id, runKey(r), m.registrationId, m.name, m.handle, t.worktreeId, t.incarnationId,
-      a.agent, a.orcaSessionId,
+      a.agent, a.orcaSessionId, ...(sourceBinding ? [sourceBinding] : []),
     ])).digest("hex");
     return {
       presence: "online", binding, workspace: t.worktreeId, session: a.orcaSessionId ?? null,
@@ -1249,16 +1322,20 @@ export function openBoard(locale) {
     if (!h.historyComplete) return true;
     let incomplete = tasks.some(t => active(t) && !t.write);
     if (!tasks.some(writes)) return incomplete;
-    const workspace = presence(r, h.members[0], live).workspace;
-    if (!workspace) return true;
+    if (!presence(r, h.members[0], live).workspace) return true;
     const local = new Map(h.members.map(m => [m.name, m]));
-    const writers = tasks.filter(task => {
-      if (!writes(task)) return false;
-      if (presence(r, local.get(task.name), live).workspace === workspace) return true;
-      incomplete = true;
-      return false;
-    });
-    if (!writers.length) return true;
+    const writers = new Map();
+    for (const task of tasks) {
+      if (!writes(task)) continue;
+      const workspace = presence(r, local.get(task.name), live).workspace;
+      if (!workspace) {
+        incomplete = true;
+        continue;
+      }
+      if (!writers.has(workspace)) writers.set(workspace, []);
+      writers.get(workspace).push(task);
+    }
+    if (!writers.size) return true;
     let runs;
     try {
       runs = await swarmRuns(true);
@@ -1280,7 +1357,7 @@ export function openBoard(locale) {
           incomplete = true;
           continue;
         }
-        if (target !== workspace) continue;
+        // The other coordinator may also operate outside its writers’ workspace.
         const foreign = await history(other).catch(() => null);
         if (!foreign?.historyComplete) {
           incomplete = true;
@@ -1289,11 +1366,13 @@ export function openBoard(locale) {
         const members = new Map(foreign.members.map(m => [m.name, m]));
         for (const t of foreign.tasks) {
           if (!active(t) || t.write?.length === 0) continue;
-          if (!t.write || presence(other, members.get(t.name), live).workspace !== workspace) {
+          const writerWorkspace = presence(other, members.get(t.name), live).workspace;
+          if (writerWorkspace && !writers.has(writerWorkspace)) continue;
+          if (!t.write || !writerWorkspace) {
             incomplete = true;
             continue;
           }
-          for (const task of writers) {
+          for (const task of writers.get(writerWorkspace)) {
             if (task.write.some(a => t.write.some(b => overlaps(a, b))))
               task.externalConflicts.push({ runId: other.id, taskId: t.taskId, name: t.name });
           }
@@ -1301,7 +1380,7 @@ export function openBoard(locale) {
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, runs.size) }, compare));
-    for (const t of writers)
+    for (const t of tasks)
       t.externalConflicts.sort((a, b) => a.runId.localeCompare(b.runId) || a.taskId - b.taskId);
     return incomplete;
   }

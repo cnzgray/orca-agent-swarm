@@ -906,7 +906,7 @@ try {
   await setTheme('light');
   await checkTheme(page, 'light');
   await page.locator("#split").click();
-  await page.waitForTimeout(300);
+  await page.waitForFunction(() => !document.querySelector("#split").hasAttribute("aria-busy"));
   const args = calls().find((a) => a[0] === "browser");
   assert.ok(args.includes("right") && args.includes("folder:fixture"));
   const split = await browser.newPage({ viewport: { width: 980, height: 740 } });
@@ -1035,7 +1035,7 @@ try {
   const anchor = feed.locator('[data-seq="20"]');
   const before = (await anchor.boundingBox()).y;
   await tab(page,"overview");
-  assert.match(await page.locator("#summary").innerText(), /1\/2.*受阻 1/);
+  assert.match(await page.locator("#summary").innerText(), /1\/2.*受阻 1/s);
   assert.equal(await page.locator("#segments .done").count(), 1);
   await tab(page,"board");
   assert.equal(await recipient.inputValue(), apiAddress);
@@ -1225,7 +1225,7 @@ try {
   await tab(page,"overview");
   await page.locator("#attention").getByText("待决定").waitFor();
   assert.match(await page.locator("#attention").innerText(), /待审批.*请批准读取样本/s);
-  assert.match(await page.locator("#summary").innerText(), /1\/3.*受阻 2/);
+  assert.match(await page.locator("#summary").innerText(), /1\/3.*受阻 2/s);
   assert.equal(await page.locator("#tasks .assignment").filter({hasText:"@api"}).count(), 2);
   await capture(page,"task-attention");
   await page.locator("#attention button").first().click();
@@ -1242,7 +1242,8 @@ try {
   await reload();
   await tab(page,"overview");
   await page.locator("#olderTasks").click();
-  await page.locator("#tasks .done").getByText("覆盖范围已确认").waitFor();
+  await page.locator("#tasks .done .taskLine").click();
+  await page.locator("#tasks .done .taskBody").getByText("覆盖范围已确认").waitFor();
   assert.equal(await page.locator("#tasks .assignment").count(), 44);
   assert.equal(await page.locator("#tasks .assignment.blocked").count(), 1);
   assert.equal(await page.locator("#attention .decision").count(), 0);

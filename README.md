@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Start where you discussed the plan. A coordinator in the target Orca workspace assigns work to teammates in separate terminals. They exchange evidence directly, and the conversation where you started gets the result.
+Start where you discussed the plan. By default, your original Orca terminal coordinates the swarm, even when teammates work in another repository. They exchange evidence directly and report back to the same conversation.
 
 **Independent community project.** Agent Swarm is unaffiliated with Orca or Stably. The [Markdown skill](skills/agent-swarm/SKILL.md) runs through Orca’s native CLI. The optional sidebar shows assignments, mail and the connections between sessions. Closing the sidebar leaves the terminals running.
 
@@ -11,12 +11,12 @@ Start where you discussed the plan. A coordinator in the target Orca workspace a
 ## Before you start
 
 - Use Orca **1.4.327 or later** on the local host. Run `orca --version` to check the CLI. Each participating terminal needs its own `ORCA_TERMINAL_HANDLE`. A Bot Home Chat uses its verified chat identity.
-- On macOS with Orca 1.4.327 and Codex CLI, isolated tests verified target worktree placement and a return message to an ordinary source terminal. Bot Home identity checks rely on read-only host data and source inspection. End-to-end Bot delivery and wake-up remain unverified. Other clients, remote hosts and Windows need separate testing.
-- The sidebar supports English and Simplified Chinese. The v0.5.0 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
+- On macOS with Orca 1.4.328 and Codex CLI, isolated tests verified direct assignments from a folder to a Git worktree, follow-up work in the same Run and explicit delegation. Bot Home identity checks rely on read-only host data and source inspection. End-to-end Bot delivery and wake-up remain unverified. Other clients, remote hosts and Windows need separate testing.
+- The sidebar supports English and Simplified Chinese. The skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
 
 ## Install the skill
 
-This guide describes the source in this checkout. The install examples use v0.5.0. A released tag may lack some features. Verify the plugin and bundled skill versions and source first.
+**Upgrading to v0.6.0?** Update the [skill](skills/agent-swarm/SKILL.md) and the plugin separately. For new swarms, your verified terminal now coordinates work directly across workspaces. Existing Runs keep their coordinator and history.
 
 Open **Help → Install the skill** in the sidebar. Configuration folders and PATH entries are detection hints. The version shown is the skill version. Verify discovery in the client. Codex, Gemini CLI and OMP share the target `~/.agents/skills/agent-swarm`. Claude Code uses `~/.claude/skills/agent-swarm`. OMP normally prefers `~/.omp/agent/skills/agent-swarm` and can disable shared skills. Check `filePath` with `omp skill list --json` in the target project. The sidebar leaves OMP’s native copy alone.
 
@@ -25,7 +25,7 @@ Recheck after upgrading the plugin. Choose install, update, remove or **Update a
 Without the sidebar, use Node.js 22.20 or later to install the published skill across projects for your user account. Select your client if prompted.
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.5.0 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.6.0 --skill agent-swarm -g --copy
 ```
 
 Under **Help → Install the skill**, expand **Install with npx** to see the command or **Ask your AI assistant** to copy a prompt asking your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
@@ -40,19 +40,24 @@ Tell the session what to do next, where to work and how to verify success. For a
 
 ### Keep the same swarm
 
-The skill first recovers this session’s Run ID, target workspace, coordinator, roster and history. For a supervising terminal or Bot Home Chat, it also verifies the original route to the target coordinator. A missing receipt, a failed lookup or multiple plausible Runs calls for clarification. The skill never chooses by title or recency alone.
+The skill first verifies the source session, coordinator, Run ID, execution workspace, roster and mail history. Follow-ups reuse that Run and its verified teammates. If the original session already delegated the swarm, it continues through the same verified coordinator. Missing receipts, failed lookups or ambiguous matches pause work until the original route is confirmed. A title or the most recent activity cannot establish ownership.
 
-An explicit first start can create a Run when none exists. After that, only a request for a separate swarm or an independent objective that requires isolation warrants another Run. Development, commits, review, testing, integration, refactoring, UI work and role changes all continue the existing Run. A Run stays in its original workspace.
+A first explicit request to start a swarm can create a Run once the skill confirms none exists. Later, a separate swarm request or an independent objective requiring isolation can justify another Run. Changing phases, adding reviewers or asking for a commit keeps the current Run. An existing Run stays bound to its original execution target.
 
 ### Where the work runs
 
-- **Current project.** Keep the verified coordinator. For a first start in the current project, your terminal can coordinate directly. Teammates share that workspace, each in a separate terminal. They inherit the coordinator’s agent type unless you specify an installed alternative. If the type is unclear, the coordinator asks you to choose.
-- **Another project.** Name an existing Orca workspace to reuse it. Your original terminal or verified Bot Home Chat supervises. Resume the mapped coordinator in the target workspace. When a separate swarm is authorized and needs a coordinator, Orca launches one there. The coordinator reports the Run ID, terminal handle and workspace ID to the source. Work waits for a verified return path. A Bot reply may need manual attention in the original chat.
-- **New branch.** Request a separate branch explicitly. Orca creates a worktree with the target repository’s main worktree as its parent and `main` as the Git base. The coordinator checks both before starting agents. Changing directories alone cannot move an Orca session between workspaces.
+- **Direct coordination (default).** Your verified terminal stays in its original workspace and owns the Run. This includes an OMP terminal in a folder workspace. Name the Orca workspace where the work should happen. The coordinator launches only the teammates needed there, registers them and receives their reports directly. They inherit the coordinator’s agent type unless you specify an installed alternative. If the type is unclear, the coordinator asks you to choose.
+- **Separate branch.** Explicitly request a new branch to isolate the work. The coordinator verifies the new worktree’s parent (the target repository’s main worktree) and Git base (`main`) before launching teammates. Your original terminal still coordinates. Changing directories alone cannot move an Orca session between workspaces.
+- **Delegate the whole swarm.** To transfer coordination, say “Have a separate coordinator in the target workspace manage the entire swarm and report back here.” Only then can a new target coordinator be launched if needed and authorized. Your original session supervises. Both sides verify the target workspace, Run ID, coordinator handle and return route before assignments begin.
+- **Bot Home Chat.** Orca may support a host-provided chat identity. If the session cannot verify Run ownership, a coordinator address for registration and a working return route, the skill stops before making changes. Restore the route, continue from a verified Orca terminal or explicitly authorize whole-swarm delegation with a verified return route. A Bot reply may require checking the original chat manually.
 
-The skill checks each terminal’s connection, agent identity, workspace and Run registration before routing work. If a check fails, it pauses delivery. Inspect the original session and target terminal before retrying. A connected shell may still be waiting for sign-in.
+For example, “Start a swarm in the mobile repository on a new branch and assign a read-only reviewer” keeps coordination here. For direct work, the coordinator verifies its terminal in the source workspace and each teammate in the execution workspace, including agent identity, connectivity and Run registration. If a check fails, verify both endpoints and the original Run before retrying. A connected shell may still be waiting for sign-in.
 
-**Terminal names.** After verifying the workspace, Run and role, the target coordinator labels new Orca tabs, for example `#66 · Coordinator` and `#66 · api`. Later teammates use the same prefix. Without an issue number, the coordinator uses a short task name. In a split tab, the skill names only the new pane and only when the Orca desktop is running. Custom names and existing or recovered sessions stay unchanged. If naming is uncertain or fails, the skill skips it without relaunching. Titles never establish identity or grant permission.
+**Cross-workspace sidebar support.** The skill records the execution workspace when registering each new teammate across workspaces. The plugin checks the registration against the live terminal and uses the execution workspace for write conflicts. If evidence is missing or inconsistent, ask the coordinator to check native Run mail and terminal bindings. Leave existing registrations intact.
+
+The **v0.5.0 plugin** may show cross-workspace teammates as unknown, blocking sidebar delivery and session navigation. Automatic reminders may pause and cross-Run write warnings may miss overlaps. If the coordinator is missing from the live terminal list, even an online label may be misleading. Verify terminal placement and writes in the execution workspace before editing. Updating the skill alone leaves the installed plugin unchanged.
+
+**Terminal names.** After verifying the workspace, Run and role, the coordinator labels new Orca tabs, for example `#66 · Coordinator` and `#66 · api`. Later teammates use the same prefix. Without an issue number, the coordinator uses a short task name. In a split tab, the skill names only the new pane and only when the Orca desktop is running. Custom names and existing or recovered sessions stay unchanged. If naming is uncertain or fails, the skill skips it without relaunching. Titles never establish identity or grant permission.
 
 ### How work continues
 
@@ -66,10 +71,10 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** [Agent Swarm v0.5.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.5.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
+**Review the source and permissions first.** [Agent Swarm v0.6.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.6.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.5.0 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.6.0 --json
 ```
 
 If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays. Run `orca plugin list --json`, check the source and version in `result.plugins` and replace `PLUGIN_KEY` below with the matching entry’s full `pluginKey`.
@@ -100,7 +105,10 @@ Archiving pauses checks. Incomplete history or uncertainty about whether the coo
 
 **Who counts as a participant?** The list and detail views count the entire Run, including the coordinator, members with no mail, historical registrations and addresses outside the roster. Mail sent from this installation or a valid coordinator relay includes **You** once. Incomplete history leaves the total unknown. Only verified online recipients on the current roster can receive mail.
 
-- **Overview** groups tasks under **Open** and **Closed**, with owners, dependencies and counts for to do, working, blocked and done. Expand the Run ID to inspect it. If there are no tasks, open the Board to check the mail. A teammate can own several tasks. The first assignment number identifies the task. Reports reference the current round. Expand **History & evidence** for development, review, return reasons, fixes, rechecks, tests and delivery. Only the latest round counts. Withdrawn and superseded tasks are excluded. Done includes self-reports. Independent acceptance and coordinator delivery have separate labels. Incomplete history hides progress.
+- **Overview** shows the goal, tasks and owners. The segmented bar counts the latest round of each task, independently of terminal status. Withdrawn, transferred and superseded tasks appear under **Past tasks** and do not count. Expand **How progress is counted** for details. Done includes self-reports. When all counted tasks are done and nothing needs attention, the latest available report with evidence may appear above the bar. It describes one task and cannot establish delivery of the whole swarm.
+  - Explicit group names organize current tasks. If only some have a group, the rest appear under **Other**. With no groups, current tasks form a flat list. Rows show the short title, a brief excerpt or the task number and available stage.
+  - Expand a row for the assignment number, brief excerpt, responsibilities, dependencies and read/write scopes. The first assignment number identifies the task. Reports reference the current round. Expand **History & evidence** for reviews, fixes, retests, independent acceptance and coordinator delivery.
+  - Incomplete history hides the completion rate. With complete history and no tasks, **No tasks recorded** appears. **View board** is available in the empty state only when there is mail. Expand **Run ID** to check the Run.
 - **Write scopes** appear on tasks. For overlapping active writes in the same workspace, look up the other task and owner, plus the Run ID for another swarm. Read-only work reserves no writes. Warnings do not lock files. Ask the coordinator to resolve conflicts, unknown scopes or incomplete cross-Run checks before writing. **Needs attention** in Overview collects this swarm’s blockers, decisions, approvals and waiting sessions.
 - **Board** shows the latest 40 messages in chronological order. Choose **Load earlier** to expand the search window and check truncation notices. Categories include assignments, collaboration, questions, decisions, completion, blockers, reviews and fixes. Search loaded subjects, displayed bodies, relays, routes and numbers. Open **Filters** to combine sender or recipient, task, category and **Peers only**. Choose **Clear** to reset the filters. You can filter by historical participants and anonymous endpoints. Select a shortened terminal ID to reveal and copy the full address. Filters leave the graph and recipient unchanged. Choose **View context** to check the original, then reply to select the verified online sender or pick one recipient manually. Review and send explicitly. An @name in the body does not forward mail. Replies and view changes preserve the draft within a Run. When no verified recipient is online, sending controls collapse and any draft stays visible as read-only. Changing Runs clears the draft. Queued or read mail does not establish completion.
 - **Members** shows sent (↑) and received (↓) counts across the Run’s native mail. Relays add no extra messages. Incomplete history leaves counts unknown. Historical participants and unverified addresses are read-only. Expand a verified member’s row for assignments, terminal status, agent type when available, session details and actions. Choose **Go to session** to handle approvals in the original terminal. Check the teammate’s report before marking work complete. Expand **Role history** to see changes. After a replacement takes over, the old address is retired and its history remains.

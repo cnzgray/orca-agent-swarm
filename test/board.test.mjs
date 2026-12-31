@@ -48,15 +48,15 @@ test("监督者凭就绪回信只读展示，解绑后保留，不将普通回�
   edit(d => d.mail[id].push(...pair(8,"term_second")));
   assert.equal(await role(), "address");
 });
-test("中文监督者核验要求完整双向证据，解绑后仅恢复展示", async t => {
+async function verifyChineseHandshake(t, subject) {
   const id = seed(108), board = openBoard("zh");
   t.after(() => edit(d => { d.runs = d.runs.filter(r => r.id !== id); delete d.mail[id]; }));
   const source = "term_source";
   const fields = `W=workspace-a，协调员=term_original，R=${id}`;
   const ready = { ...mail(id, 321, "term_original", source, "就绪核验：" + fields + "，请来源确认"),
-    subject: "Agent Swarm result" };
+    subject };
   const reply = { ...mail(id, 322, source, "run:" + id, "确认 " + fields + "，监督来源 H=" + source),
-    subject: "Re: Agent Swarm result", type: "status", thread_id: ready.id };
+    subject: "Re: " + subject, type: "status", thread_id: ready.id };
   const view = async (a = {}, b = {}) => {
     edit(d => d.mail[id].splice(1, 2, { ...ready, ...a }, { ...reply, ...b }));
     return board.view(id);
@@ -67,6 +67,13 @@ test("中文监督者核验要求完整双向证据，解绑后仅恢复展示",
   assert.equal(verified.graphNodes.find(n => n.name === source).label, "supervisor");
   assert.ok(!verified.members.some(m => m.handle === source));
   await assert.rejects(board.recipient(id, source, null));
+  const mixed = subject === "Agent Swarm result" ? "Agent Swarm 就绪核验" : "Agent Swarm result";
+  assert.equal(role(await view({}, { subject: "Re: " + mixed })), "address");
+  assert.equal(role(await view({ subject: "业务就绪" }, { subject: "Re: 业务就绪" })), "address");
+  if (subject === "Agent Swarm 就绪核验") {
+    const body = `readiness: ${id}, term_original`;
+    assert.equal(role(await view({ body }, { body })), "address");
+  }
   const replace = (row, key, value) => ({ body: row.body.replace(key, value) });
   for (const [a, b] of [
     [{ type: "status" }, {}],
@@ -101,6 +108,20 @@ test("中文监督者核验要求完整双向证据，解绑后仅恢复展示",
   assert.equal(role(await view({}, { body: "确认 " + fields + "。启动 label=demo，client=test。" +
     route + "；业务说明" })), "supervisor");
   assert.equal(role(await view({}, { body: confirmation })), "supervisor");
+  for (const newline of ["\n", "\r\n"]) {
+    const body = confirmation + newline + "tabId=demo leafId=demo";
+    const withDetails = await view({}, { body });
+    assert.equal(role(withDetails), "supervisor");
+    assert.equal(withDetails.graphNodes.find(n => n.name === source).label, "supervisor");
+    await assert.rejects(board.recipient(id, source, null));
+    for (const invalid of [
+      body.replace("，源工作区", newline + "源工作区"),
+      body.replace("workspace-source", newline + "workspace-source"),
+      body.replace(route, "业务说明" + newline + route),
+      body.replace("源工作区", "说明" + newline + "源工作区"),
+      body + newline + "S=other", body + newline + "H=term_other",
+    ]) assert.equal(role(await view({}, { body: invalid })), "address");
+  }
   for (const body of [confirmation.replace("源是", "源不是"),
     confirmation.replace(route, "业务示例。" + route), reply.body.replace("监督来源", "业务段。监督来源"),
     confirmation.replace(route, "源工作区 S=workspace-source，源是上层 CLI 终端 H=" + source), confirmation.replace(source, source + "-2"),
@@ -115,7 +136,11 @@ test("中文监督者核验要求完整双向证据，解绑后仅恢复展示",
   edit(d => d.mail[id].push(second, { ...reply, id: "other-reply", sequence: 324,
     from_handle: second.to_handle, thread_id: second.id, body: reply.body.replace(source, second.to_handle) }));
   assert.equal(role(await board.view(id)), "address");
-});
+}
+for (const subject of ["Agent Swarm result", "Agent Swarm 就绪核验"]) {
+  test("中文监督者核验要求完整双向证据，解绑后仅恢复展示 · " + subject,
+    t => verifyChineseHandshake(t, subject));
+}
 
 test("列表创建时间仅取原值，更新取 Run 与可读邮件的最晚有效时间，未知排最后", async (t) => {
   t.after(() =>
@@ -1825,4 +1850,99 @@ else {
   const attempts = calls().slice(start).filter(a => a[1] === "send");
   assert.equal(attempts.length, fields.length);
   assert.ok(attempts.every(a => a.includes(monitorSender)));
+});
+
+test("跨区仅按主控有效登记核准实时成员，投递前重验主控和成员，支持巡检", async t => {
+  const id = seed(1081), b = openBoard("en");
+  const w = "repo::/work/development tree";
+  const target = { worktreeId: w };
+  const targetLine = "agent-swarm:workspace " + JSON.stringify(target);
+  const task = 'agent-swarm:task {"role":"API","stage":"develop","read":[],"write":[],"dependsOn":[]}';
+  const body = [task, targetLine, "implement"].join("\n");
+  const first = mail(id, 1, "term_original", "term_api", body, "api");
+  const next = mail(id, 2, "run:" + id, "term_other", body, "other");
+  const live = { terminal: { api: target, other: target },
+    agent: { api: { ...target, state: "done" }, other: { ...target, state: "done" } } };
+  const setup = (rows = [first, next], patch = {}) => edit(d => {
+    d.runs = d.runs.filter(r => r.id === id);
+    d.mail[id] = rows;
+    d.live = { ...live, ...patch };
+    delete d.refuse;
+    delete d.failAbove;
+  });
+  setup();
+  let request;
+  activate({ panels: { handle: (_, handler) => { request = handler; } } });
+  t.after(deactivate);
+  const view = await b.view(id);
+  assert.equal(view.workspace, "folder:fixture");
+  assert.deepEqual(view.members.map(m => m.workspace), ["folder:fixture", w, w]);
+  const { binding, address } = view.members[1];
+  const act = action => request({ action, id, target: address, body: "review", binding });
+  assert.equal(await act("focus"), true);
+  assert.equal((await act("post")).deliveries[0].target, "api");
+  let inspected;
+  await b.list({ attention: true, inspect: sample => { inspected = sample; } });
+  assert.equal(inspected?.id, id);
+  const start = calls().length;
+  for (const patch of [
+    { terminals: ["api", "other"] }, { agents: ["api", "other"] },
+    { terminalTruncated: true }, { agentTruncated: true },
+    { terminal: { ...live.terminal, original: { incarnationId:"replacement" } } },
+    { agent: { ...live.agent, api: { ...target, orcaSessionId: "replacement" } } },
+    { agents: ["api", "original", "original"] },
+    { terminal: {}, agent: {} },
+    { terminal: { api: {worktreeId:"folder:drift"} }, agent: { api: {worktreeId:"folder:drift"} } },
+  ]) {
+    setup(undefined, patch);
+    await assert.rejects(act("focus"));
+    await assert.rejects(act("post"));
+  }
+  for (const rows of [
+    [first, { ...next, body: task + "\nno marker" }],
+    [first, { ...next, body: body.replace(w, "folder:drift") }],
+    [first, { ...next, to_handle: first.to_handle }],
+    [first, { ...next, payload: first.payload }],
+    [{ ...first, payload: '{"name":"wrong","name":"api"}' }],
+    [{ ...first, from_handle: "term_other" }],
+    [{ ...first, from_handle: "orca_session_id:chat" }],
+    [{ ...first, type: "status" }],
+    ...[body.replace(w, "id:" + w), body.replace(w, w + " "), body.replace(w, "folder:wrong"),
+      body.replace(w, ""), body.replace(w, "x".repeat(8200)), body.replace(task, "no task"),
+      body.replace(targetLine, ""), body.replace(targetLine, targetLine + "\n" + targetLine),
+      body.replace(targetLine, 'agent-swarm:workspace {"worktreeId":"x","worktreeId":"' + w + '"}'),
+      body.replace(targetLine, "brief first\n" + targetLine),
+      body.replace("implement", ""), body.replace(task, task.replace("role", "extra")),
+    ].map(body => [{ ...first, body }]),
+  ]) {
+    setup(rows);
+    await assert.rejects(b.recipient(id, address, binding));
+    assert.ok(!(await b.view(id)).members[1]?.binding);
+  }
+  setup();
+  edit(d => { d.runs[0].coordinator_handle = null; });
+  const chat = await b.view(id);
+  assert.equal(chat.members.length, 1);
+  await assert.rejects(act("post"));
+  assert.ok(!calls().slice(start).some(a => ["switch", "send"].includes(a[1])));
+});
+
+test("跨区缓存增量发现冲突即失效，缺页时不可沿用旧登记", async () => {
+  const id = seed(1082), board = openBoard("en");
+  const body = 'agent-swarm:task {"role":"dev","stage":"develop","read":[],"write":[],"dependsOn":[]}\n' +
+    'agent-swarm:workspace {"worktreeId":"folder:target"}\nbrief';
+  const moved = {api: {worktreeId:"folder:target"}};
+  edit(d => {
+    d.live = {terminal:moved, agent:moved};
+    d.mail[id] = [mail(id, 1, "term_original", "term_api", body, "api"),
+      ...Array.from({length:201}, (_, i) => mail(id, i + 2, "term_api", "run:" + id, "evidence"))];
+  });
+  const member = (await board.view(id)).members[1];
+  assert.equal(member.presence, "online");
+  edit(d => d.mail[id].push(mail(id, 203, "term_original", "term_other",
+    body.replace("folder:target","folder:other"), "other")));
+  assert.equal((await board.view(id)).members[1].presence, "unknown");
+  edit(d => { d.mail[id].pop(); d.failAbove = 200; });
+  assert.equal((await openBoard("en").view(id)).historyComplete, false);
+  await assert.rejects(board.recipient(id, member.address, member.binding));
 });

@@ -263,3 +263,88 @@ test("跨 Run 仅同工作区已核实写入者预警，仅传编号和别名，
   assert.equal(invalid.externalIncomplete, true);
   assert.doesNotMatch(JSON.stringify(invalid), /SECRET_/);
 });
+
+test("跨区登记逐轮剥离工作区和可选展示头，展示元数据不继承、不改变派工", async () => {
+  edit(d => { d.runs = []; d.mail = {}; d.live = {}; });
+  const w = "repo::/work/app:one";
+  const moved = { api: { worktreeId: w } };
+  edit(d => { d.live = { terminal: moved, agent: moved }; });
+  const { assign, view, rows, run } = setup(954);
+  const placement = 'agent-swarm:workspace ' + JSON.stringify({worktreeId: w}) + '\n';
+  const show = data => "agent-swarm:display " + JSON.stringify(data) + "\n";
+  const detail = show({group:"接口", title:"修复 API"});
+  assign("api", {}, placement + detail + "原始简报", 'agent-swarm:directive {"id":"first","summary":"测试"}\n');
+  rows[0].from_handle = run;
+  assign("api", {replaces:1}, "续派");
+  assign("api", {}, show({group:"单独分组"}) + "自然正文");
+  assign("api", {}, show({title:"标题"}) + "另一个任务");
+  const invalid = [
+    show({group:"超".repeat(41)}), show({title:"X".repeat(81)}), show({group:" "}),
+    show({group:"bad\nname"}), show({role:"evil"}), show({title:"X",write:["all"]}),
+    'agent-swarm:display {"title":"one","title":"two"}\n',
+  ];
+  for (const line of invalid) assign("api", {}, line + "简报");
+  const current = await view();
+  assert.equal(current.members[1].workspace, w);
+  assert.equal(current.directives[0].summary, "测试");
+  assert.equal(current.tasks[0].history[0].brief, "原始简报");
+  assert.equal(current.tasks[0].brief, "续派");
+  assert.equal(current.tasks[0].group, undefined);
+  assert.equal(current.tasks[0].title, undefined);
+  assert.equal(current.tasks[1].group, "单独分组");
+  assert.equal(current.tasks[2].title, "标题");
+  assert.deepEqual(current.tasks.slice(3).map(t => t.brief), invalid.map(line => line + "简报"));
+  rows.splice(1);
+  const initial = await view();
+  assert.equal(initial.tasks[0].title, "修复 API");
+  assert.equal(initial.tasks[0].group, "接口");
+  assert.equal(initial.members[1].brief, "原始简报");
+  const repeated = detail + show({group:"另一组"}) + "简报";
+  rows[0].body = rows[0].body.replace(detail + "原始简报", repeated);
+  const duplicate = await view();
+  assert.equal(duplicate.members[1].binding, initial.members[1].binding);
+  assert.equal(duplicate.tasks[0].brief, repeated);
+  assert.equal(duplicate.tasks[0].group, undefined);
+  assert.equal(duplicate.tasks[0].title, undefined);
+  const reversed = detail + placement + "简报";
+  rows[0].body = rows[0].body.replace(placement + repeated, reversed);
+  const misplaced = await view();
+  assert.equal(misplaced.members[1].presence, "unknown");
+  assert.equal(misplaced.tasks[0].brief, reversed);
+  assert.equal(misplaced.tasks[0].group, undefined);
+  assert.equal(misplaced.tasks[0].title, undefined);
+  assert.equal(initial.tasks[0].history[0].reason, "原始简报");
+});
+
+test("跨 Run 预警按写入者已核实的执行区分组，主控可异区，同一主控可跨区", async () => {
+  edit(d => { d.runs = []; d.mail = {}; d.live = {}; });
+  const a = setup(955), b = setup(956);
+  const first = "folder:target", second = "folder:separate";
+  const place = id => 'agent-swarm:workspace ' + JSON.stringify({worktreeId:id}) + '\nbrief';
+  a.assign("api", {write:["src/**"]}, place(first));
+  b.assign("review", {write:["src/SECRET.js"]}, place(first));
+  b.rows[0].from_handle = "term_other";
+  b.save();
+  const live = w => edit(d => {
+    d.runs[1].coordinator_handle = b.rows[0].from_handle;
+    const map = { api:{worktreeId:first}, review:{worktreeId:w}, other:{worktreeId:"folder:another-source"} };
+    d.live = {terminal:map, agent:map};
+  });
+  live(first);
+  const match = await a.view();
+  assert.equal(match.externalIncomplete, false);
+  assert.deepEqual(match.tasks[0].externalConflicts, [{runId:b.id, taskId:1, name:"review"}]);
+  assert.doesNotMatch(JSON.stringify(match), /SECRET/);
+  assert.deepEqual((await b.view()).tasks[0].externalConflicts, [{runId:a.id, taskId:1, name:"api"}]);
+  live(second);
+  const drift = await a.view();
+  assert.equal(drift.externalIncomplete, true);
+  assert.deepEqual(drift.tasks[0].externalConflicts, []);
+  b.rows[0].from_handle = a.lead;
+  b.rows[0].body = b.rows[0].body.replace(first, second);
+  b.save();
+  live(second);
+  const separate = await a.view();
+  assert.equal(separate.externalIncomplete, false);
+  assert.deepEqual(separate.tasks[0].externalConflicts, []);
+});

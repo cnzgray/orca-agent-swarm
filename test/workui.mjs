@@ -47,18 +47,22 @@ try {
   });
   assert.equal(await page.locator(".assignment").count(), 7);
   assert.equal(await page.locator("#tasks img").count(), 0);
-  assert.equal(await page.locator("#segments i").count(), 4);
-  assert.match(await text("#summary"), /3\/7.*受阻 2.*进行中 1.*待办 1/);
+  assert.equal(await page.locator("#segments i").count(), 7);
+  assert.match(await text("#summary"), /3\/7.*受阻 2.*进行中 1.*待办 1/s);
   assert.match(await text("#attention"), /待审批.*approval\?.*待决定.*decision\?/s);
+  const first = page.locator('[data-task="row-1"] > summary');
+  assert.ok(await page.locator("#tasks .warn.conflict").isVisible());
+  assert.equal(await page.locator("#tasks .taskBody:visible").count(), 0);
+  await first.press("Enter");
   assert.match(await text("#tasks"), /#1.*派工 #9.*退回修复.*交接自 @old.*依赖 #3, #4.*写入重叠.*#2 @ops/s);
   assert.match(await text("#tasks"), /主控已交付.*已报完成.*独立验收通过/s);
   assert.doesNotMatch(await text("#attention"), /@old/);
   assert.equal(await page.locator("#tasks .warn.conflict").count(), 1);
   assert.equal(await page.locator("#tasks .undeclared").count(), 2);
   assert.equal(await page.locator("#tasks .scopeNotice").count(), 1);
-  await page.locator("#tasks summary").click();
+  await page.locator('[data-task="1"] > summary').press("Space");
   await page.getByText("missing check").waitFor();
-  assert.match(await text(".assignment details"), /commit f123.*独立审查.*missing check.*lib\/\*\*.*复审/s);
+  assert.match(await text('[data-task="1"]'), /commit f123.*独立审查.*missing check.*lib\/\*\*.*复审/s);
   assert.ok(await fits("#overview"));
   await page.evaluate(() => {
     const history = data.tasks[0].history;
@@ -69,13 +73,13 @@ try {
   assert.equal(await page.locator("#tasks .evidence").count(), 5);
   assert.equal(await page.locator("#tasks .round").count(), 4);
   assert.equal(await page.getByText("One round").count(), 1);
-  assert.match(await text(".assignment details"), /verified/);
+  assert.match(await text('[data-task="1"]'), /verified/);
   await page.evaluate(() => {
     locale = "en";
     data.tasks[0].conflicts = [];
     overview(data);
   });
-  assert.match(await text(".assignment details"), /Independent review.*Re-review/s);
+  assert.match(await text('[data-task="1"]'), /Independent review.*Re-review/s);
   assert.doesNotMatch(await text("#tasks"), /Write overlap|stale/);
   assert.match(await text("#tasks"), /Write scope unknown/);
   assert.ok(await fits("#overview"));
@@ -105,6 +109,37 @@ try {
     overview(data);
   });
   assert.doesNotMatch(await text("#tasks"), /cross-Run|Write overlap|remote/);
+  // Explicit groups are per current task. Role, old assignments and the agent's
+  // runtime state are not evidence of a group or of completion.
+  await page.evaluate(() => {
+    const [first, second] = [data.tasks[0], data.tasks.at(-1)];
+    const tasks = [
+      {...first, title:"Check endpoints", group:"API", brief:"You are the API reviewer."},
+      {...second, group:"Tests", role:"API", title:"Run tests"},
+      {...second, taskId:8, assignedSeq:8, title:"Review findings"},
+    ];
+    taskPages.tasks = [{...first, group:"Obsolete", title:"Stale title"}];
+    overview({...data, tasks, taskStats:{total:3, working:1, todo:2, done:0, blocked:0}});
+  });
+  assert.deepEqual(await page.locator(".workGroup h3").allTextContents(), ["API","Tests","Other"]);
+  assert.equal(await page.locator(".taskLine").filter({hasText:"@api"}).count(), 3);
+  assert.doesNotMatch(await text("#tasks"), /Stale title|Obsolete/);
+  assert.equal(await page.locator("#segments i").count(), 3);
+  assert.ok(await page.locator("#outcome").isHidden());
+  assert.ok(await fits("#overview"));
+  await page.setViewportSize({width:900,height:720});
+  assert.ok(await page.locator(".workGroup").first().evaluate(group =>
+    group.firstChild.getBoundingClientRect().right < group.lastChild.getBoundingClientRect().left));
+  await page.evaluate(() => {
+    const task = {...data.tasks[0], status:"done", report:"done", reportSeq:30, reason:"Verified",
+      brief:"You are the API reviewer.", title:"Check endpoints"};
+    overview({...data, members:[], tasks:[task], taskStats:{total:1,done:1}});
+  });
+  assert.equal(await page.locator(".workGroup").count(), 0);
+  assert.equal(await text(".taskLine .brief"), "Check endpoints");
+  assert.match(await text("#outcome"), /Reported done.*#1.*@api.*#30.*Verified/s);
+  assert.doesNotMatch(await text("#outcome"), /Delivered/);
+  await page.setViewportSize({width:320,height:740});
   await page.evaluate(() => { expanded = "api"; members(data); showTab("members"); });
   await page.locator("#roster summary").click();
   assert.match(await text("#roster"), /Role · API.*#1 · UX.*#9 · API/s);
@@ -122,6 +157,7 @@ try {
     overview(data);
   });
   assert.match(await text("#summary"), /0\/1/);
+  await page.locator(".taskLine").press("Enter");
   assert.match(await text("#tasks"), /@old.*Awaiting report.*#12/s);
   for (const partial of [{taskStats:null}, {historyComplete:false}]) {
     await page.evaluate(extra => overview({...data, ...extra}), partial);
