@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "agent-swarm",
   "name": "Agent Swarm",
-  "version": "0.3.0",
-  "description": "Track agents across Orca runs, see who exchanged messages, and send mail to individual teammates from the sidebar.",
+  "version": "0.4.0",
+  "description": "Start a team in your existing Orca conversation with the companion skill. Reuse teammates across tasks, track blockers and message agents directly from the sidebar.",
   "license": "MIT",
   "icon": "assets/icon.png",
   "cover": {

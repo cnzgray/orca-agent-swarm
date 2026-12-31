@@ -169,7 +169,8 @@ test("只列出原生蜂巢，按实际收发地址聚合，跨 Run 同名成员
     await assert.rejects(b.post(second, target, "@api 开始"), /收件人/);
   }
   assert.ok(!calls().some((args) => args[1] === "send"));
-  const result = await b.post(second, "term_other", "@review @all 请检查");
+  const member = (await b.view(second)).members[1];
+  const result = await b.post(second, "term_other", "@review @all 请检查", member.binding);
   assert.ok(result.messageId);
   const sent = calls().filter((args) => args[1] === "send");
   assert.equal(sent.length, 1);
@@ -335,6 +336,72 @@ test("仅主控能登记，别名和地址双向首绑，错误邮件不产生�
   await assert.rejects(b.view(id), /其他 Run/);
 });
 
+test("主控和成员终端均已关闭时，历史详情仍是完整的 JSON 值", async () => {
+  const id = seed(51);
+  edit((data) => {
+    data.runs.at(-1).coordinator_handle = "term_closed_lead";
+    data.mail[id] = [mail(id, 1, "term_closed_lead", "term_closed_api", "历史任务", "api")];
+  });
+  const view = await openBoard("zh").view(id);
+  assert.deepEqual(JSON.parse(JSON.stringify(view)), view);
+  assert.equal(view.workspace, null);
+  assert.equal(view.members[0].session, null);
+  assert.equal(view.posts[0].body, "历史任务");
+  assert.equal(view.tasks[0].name, "api");
+});
+
+test("主控离线不妨碍已核实成员，查询失败或登记变化不向旧地址投递", async (t) => {
+  const id = seed(52);
+  let request;
+  activate({ panels: { handle: (_, fn) => (request = fn) } });
+  t.after(deactivate);
+  const setLive = live => edit(data => { data.live = live; });
+  t.after(() => setLive(undefined));
+  const view = () => request({ action: "view", id });
+  const [lead, api] = (await view()).members;
+  const act = (action, member) => request({
+    action, id, target: member.address, body: "核对状态", binding: member.binding,
+  });
+  setLive({ terminals: ["other"] });
+  const partial = await view();
+  assert.deepEqual(partial.members.map(m => m.presence), ["offline", "online"]);
+  assert.equal(await act("focus", api), true);
+  const sent = await act("post", api);
+  assert.equal(sent.deliveries[0].target, "api");
+  const start = calls().length;
+  await assert.rejects(act("split", lead), /offline/);
+  await assert.rejects(act("post", lead), /offline/);
+  await assert.rejects(act("focus", lead), /offline/);
+  for (const live of [
+    { failure: "agent list" }, { failure: "terminal list" },
+    { terminalTruncated: true }, { agentTruncated: true },
+    { terminals: ["other", "other"] }, { agents: ["other", "other"] }, { agents: [] },
+    { terminal: { other: { agentIdentity: "different" } } },
+    { agent: { other: { worktreeId: "folder:wrong" } } },
+  ]) {
+    setLive(live);
+    const snapshot = await view();
+    assert.equal(snapshot.members[1].presence, "unknown");
+    assert.equal(snapshot.members[1].binding, null);
+    assert.equal(snapshot.posts.at(-1).body, "核对状态");
+    await assert.rejects(act("post", api), /verify/);
+  }
+  setLive({ terminal: { other: { connected: false } } });
+  await assert.rejects(act("focus", api), /offline/);
+  setLive({ terminal: { original: { incarnationId: "new" } } });
+  await assert.rejects(act("split", lead), /changed/);
+  setLive({ agent: { other: { orcaSessionId: "replacement" } } });
+  await assert.rejects(act("focus", api), /changed/);
+  await assert.rejects(act("post", api), /changed/);
+  setLive({});
+  await assert.rejects(act("post", { ...api, binding: undefined }), /changed/);
+  edit(data => { data.mail[id][0].id = "other-registration"; });
+  await assert.rejects(act("post", api), /changed/);
+  assert.deepEqual(calls().slice(start).filter(args => ["send", "switch", "tab"].includes(args[1])), []);
+  const refreshed = await view();
+  assert.equal((await act("post", refreshed.members[1])).deliveries[0].target, "api");
+});
+
 test("按登记地址和方向认定最新回报，重派后仅等待该成员的新报告", async () => {
   const b = openBoard("zh-CN"),
     id = seed(10);
@@ -359,6 +426,9 @@ test("按登记地址和方向认定最新回报，重派后仅等待该成员�
   const pending = await b.view(id);
   assert.equal(pending.members[1].state, "blocked");
   assert.equal(pending.members[2].agent, null);
+  assert.equal(pending.members[2].workspace, null);
+  assert.equal(pending.members[2].session, null);
+  assert.equal(pending.workspace, "folder:fixture");
   assert.equal(pending.members[2].sent, 1);
   assert.deepEqual(pending.progress, { total: 2, done: 0, blocked: 0, pending: 2 });
   edit((data) =>
@@ -386,7 +456,7 @@ test("按登记地址和方向认定最新回报，重派后仅等待该成员�
     data.mail[id].push({ ...mail(id, 19, run, review, "再次检查"), type: "dispatch" }),
   );
   const again = await b.view(id);
-  assert.deepEqual(again.progress, { total: 2, done: 0, blocked: 1, pending: 1 });
+  assert.deepEqual(again.progress, { total: 3, done: 1, blocked: 1, pending: 1 });
   assert.equal(again.members[2].reportSeq, null);
   assert.equal(again.members[2].assignedSeq, 19);
   assert.equal(again.members[2].brief, "再次检查");
@@ -496,7 +566,8 @@ test("Worker 定位和分屏锁定 Run，拒绝无令牌、未登记地址和公
     request({ action: "focus", id, target: "term_api", locale: "zh" }),
     /收件人/,
   );
-  assert.equal(await request({ action: "focus", id, target: "term_other" }), true);
+  const [lead, member] = (await request({ action: "view", id })).members;
+  assert.equal(await request({ action: "focus", id, target: "term_other", binding: member.binding }), true);
   assert.ok(calls().at(-1).includes("term_other"));
   const map = await serve(id, request);
   t.after(() => map.server.close());
@@ -505,7 +576,7 @@ test("Worker 定位和分屏锁定 Run，拒绝无令牌、未登记地址和公
     fetch(origin + "/board", {
       method: "POST",
       headers: { origin, authorization: "Bearer " + token },
-      body: JSON.stringify({ action, id: "run-1", target, body: "@api 用户意见" }),
+      body: JSON.stringify({ action, id: "run-1", target, body: "@api 用户意见", binding: lead.binding }),
     });
   assert.equal((await call("view", null, "bad")).status, 403);
   assert.equal((await call("list")).status, 400);
@@ -523,7 +594,7 @@ test("Worker 定位和分屏锁定 Run，拒绝无令牌、未登记地址和公
   edit((data) => (data.refuse = true));
   t.after(() => edit((data) => (data.refuse = false)));
   await assert.rejects(
-    request({ action: "post", id, target: "term_other", body: "消息" }),
+    request({ action: "post", id, target: "term_other", body: "消息", binding: member.binding }),
     /terminal_not_found/,
   );
 });
@@ -547,8 +618,9 @@ test("中文变体使用简中，其余语言回退英文，错误和原文按�
     assert.rejects(request({ action: "unknown" }), /unavailable/),
   ]);
   const body = "协作 · Check this ⟨用户发言⟩ @coordinator";
+  const { binding } = (await request({ action: "view", id })).members[1];
   for (const locale of ["en", "zh-TW"])
-    await request({ action: "post", id, target: "term_other", body, locale });
+    await request({ action: "post", id, target: "term_other", body, locale, binding });
   const zh = await request({ action: "view", id, locale: "zh" });
   const en = await request({ action: "view", id, locale: "ko" });
   assert.deepEqual(en.posts, zh.posts);
@@ -569,7 +641,7 @@ test("中文变体使用简中，其余语言回退英文，错误和原文按�
     ["fr", "Orca could not find this terminal"],
   ]) {
     await assert.rejects(
-      request({ action: "post", id, target: "term_other", body, locale }),
+      request({ action: "post", id, target: "term_other", body, locale, binding }),
       (e) => e.message.startsWith(expected) && e.message.includes("terminal_not_found"),
     );
   }
@@ -580,7 +652,8 @@ test("已打开的右分屏同步侧栏语言，忽略 HTTP 传入的语言，�
   let request;
   activate({ panels: { handle: (_, fn) => (request = fn) } });
   t.after(deactivate);
-  await request({ action: "split", id, locale: "zh-Hant", theme: { mode: "dark" } });
+  const { binding } = (await request({ action: "view", id })).members[0];
+  await request({ action: "split", id, binding, locale: "zh-Hant", theme: { mode: "dark" } });
   const args = calls().at(-1);
   const { origin, hash } = new URL(args[args.indexOf("--url") + 1]);
   const http = (payload) =>
@@ -665,6 +738,7 @@ test("并存安装按实际运行目录确定署名，旧键和其他来源只�
       id,
       target: "run:" + id,
       body: "来自 " + pluginKey,
+      binding: (await instance.request({ action: "view", id })).members[0].binding,
       ...forged,
     });
     const args = calls().at(-1);
@@ -891,4 +965,318 @@ test("转述拒绝伪造来源、非法登记、非首行及畸形指令，不�
     data.runs.find((r) => r.id === id).coordinator_handle = "term_rebound";
   });
   assert.deepEqual((await b.view(id)).directives, []);
+});
+
+test("按分工作业记录任务、关注与摘要，取代未完成项并保留已完成项", async () => {
+  const b = openBoard("zh-CN"),
+    id = seed(30);
+  const lead = "term_original",
+    run = "run:" + id,
+    api = "term_other",
+    review = "term_review";
+  const longBrief = "说明".repeat(150) + "结束";
+  const longReason = "阻塞".repeat(150);
+  const report = (seq, from, subject, body) => ({
+    ...mail(id, seq, from, run, body),
+    subject,
+  });
+  edit((data) => {
+    data.mail[id] = [
+      mail(id, 1, lead, api, longBrief, "api"),
+      mail(id, 2, lead, review, "复核移动端", "review"),
+    ];
+  });
+  const initial = await b.view(id);
+  assert.deepEqual(
+    initial.tasks.map((t) => [t.name, t.assignedSeq, t.report, t.reportSeq, t.attention, t.reason]),
+    [
+      ["api", 1, "pending", null, null, null],
+      ["review", 2, "pending", null, null, null],
+    ],
+  );
+  assert.equal(initial.members[1].brief, longBrief);
+  assert.ok(initial.tasks[0].brief.length <= 201 && initial.tasks[0].brief.endsWith("…"));
+  assert.notEqual(initial.tasks[0].brief, longBrief);
+  assert.equal(initial.hasMore, false);
+  assert.equal(initial.hasMoreTasks, false);
+  assert.equal(initial.tasksBefore, null);
+  assert.deepEqual(initial.progress, { total: 2, done: 0, blocked: 0, pending: 2 });
+  assert.deepEqual(
+    initial.posts.map((p) => p.tag),
+    ["assignment", "assignment"],
+  );
+  edit((data) => {
+    data.mail[id].push(
+      report(3, api, "[done] [task:1] api", "初步检查完成"),
+      mail(id, 4, lead, api, "继续核对会话同步"),
+      report(5, api, "[blocked] [task:4] api", "等待接口字段"),
+      report(6, api, "[blocked] [decision] [task:4] api", "需决定保留旧字段吗"),
+      report(7, api, "[approval] [task:4] api", "需要写入权限"),
+      mail(id, 8, lead, api, "改为只读核对"),
+      report(9, api, "[done] [task:8] api", "已确认兼容"),
+      report(10, api, "[done] [task:4] api", "旧任务迟到完成"),
+      report(11, review, "[blocked] review", longReason),
+      mail(id, 12, lead, review, "复核第二轮"),
+      { ...mail(id, 13, api, review, "请确认接口"), type: "question" },
+    );
+  });
+  const d = await b.view(id);
+  assert.deepEqual(
+    d.tasks.map((t) => [t.name, t.assignedSeq, t.report, t.reportSeq, t.attention]),
+    [
+      ["api", 1, "done", 3, null],
+      ["review", 2, "superseded", 11, null],
+      ["api", 4, "superseded", 7, null],
+      ["api", 8, "done", 9, null],
+      ["review", 12, "pending", null, null],
+    ],
+  );
+  assert.equal(d.tasks[0].reason, "初步检查完成");
+  assert.ok(d.tasks[1].reason.length <= 201 && d.tasks[1].reason.endsWith("…"));
+  assert.equal(d.tasks[2].reason, "需要写入权限");
+  assert.equal(d.tasks[3].reason, "已确认兼容");
+  assert.equal(d.tasks[4].reason, null);
+  assert.equal(d.tasks[0].brief.length, 201);
+  assert.equal(d.tasks[0].brief, longBrief.slice(0, 200) + "…");
+  assert.deepEqual(d.progress, { total: 3, done: 2, blocked: 0, pending: 1 });
+  assert.deepEqual(
+    d.members.slice(1).map((m) => [m.name, m.address, m.brief, m.report, m.reportSeq, m.assignedSeq]),
+    [
+      ["api", api, "改为只读核对", "done", 9, 8],
+      ["review", review, "复核第二轮", "pending", null, 12],
+    ],
+  );
+  assert.deepEqual(
+    d.posts.map((p) => p.tag),
+    [
+      "assignment",
+      "assignment",
+      "done",
+      "assignment",
+      "blocked",
+      "decision",
+      "approval",
+      "assignment",
+      "done",
+      "other",
+      "blocked",
+      "assignment",
+      "question",
+    ],
+  );
+});
+
+test("任务分页包含全部进行中与阻塞项并按序号向前翻页", async () => {
+  const b = openBoard("en"),
+    id = seed(31);
+  const lead = "term_original",
+    run = "run:" + id,
+    api = "term_other",
+    review = "term_review";
+  const rows = [
+    mail(id, 1, lead, api, "初始任务", "api"),
+    { ...mail(id, 2, api, run, "需决策"), subject: "[blocked] [decision] [task:1] api" },
+  ];
+  for (let seq = 3; seq <= 62; seq++)
+    rows.push(
+      seq === 3
+        ? mail(id, seq, lead, review, "长任务", "review")
+        : mail(id, seq, lead, review, "任务 " + seq),
+    );
+  edit((data) => {
+    data.mail[id] = rows;
+  });
+  const d = await b.view(id);
+  assert.equal(d.tasks.length, 41);
+  assert.equal(d.tasks[0].assignedSeq, 1);
+  assert.equal(d.tasks[0].report, "blocked");
+  assert.equal(d.tasks[0].attention, "decision");
+  assert.equal(d.tasks[0].reason, "需决策");
+  assert.equal(d.tasks[1].assignedSeq, 23);
+  assert.equal(d.tasks.at(-1).assignedSeq, 62);
+  assert.equal(d.hasMoreTasks, true);
+  assert.equal(d.tasksBefore, 23);
+  assert.deepEqual(d.progress, { total: 2, done: 0, blocked: 1, pending: 1 });
+  const older = await b.tasks(id, d.tasksBefore);
+  assert.deepEqual(
+    older.tasks.map((t) => t.assignedSeq),
+    [1, ...Array.from({ length: 20 }, (_, i) => i + 3)],
+  );
+  assert.equal(older.hasMore, false);
+  const all = await b.tasks(id, 63);
+  assert.equal(all.tasks.length, 40);
+  assert.equal(all.tasks[0].assignedSeq, 23);
+  assert.equal(all.hasMore, true);
+  const rest = await b.tasks(id, all.tasks[0].assignedSeq);
+  assert.deepEqual(
+    rest.tasks.map((t) => t.assignedSeq),
+    [1, ...Array.from({ length: 20 }, (_, i) => i + 3)],
+  );
+  assert.equal(rest.hasMore, false);
+  assert.deepEqual(rest.tasks[0], d.tasks[0]);
+  const beforeCalls = calls().length;
+  for (const bad of [0, -1, 1.5, "23", NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, null, undefined])
+    await assert.rejects(b.tasks(id, bad), /Invalid request/);
+  assert.equal(calls().length, beforeCalls);
+});
+
+test("较早邮件按序号向前分页，转述去重且缓存避免重复扩读", async () => {
+  const b = openBoard("zh"),
+    id = seed(32);
+  const lead = "term_original",
+    run = "run:" + id,
+    api = "term_other",
+    review = "term_review";
+  const rows = [];
+  const push = (seq, from, to, body, extra = {}) =>
+    rows.push({ ...mail(id, seq, from, to, body), ...extra });
+  push(1, lead, api, declaration("旧指令", "d-old") + "任务一", {
+    subject: "orca-swarm:member",
+    payload: JSON.stringify({ name: "api" }),
+  });
+  push(2, lead, review, "任务二", {
+    subject: "orca-swarm:member",
+    payload: JSON.stringify({ name: "review" }),
+  });
+  push(3, api, run, "进度");
+  push(4, api, review, "请确认接口", { type: "question" });
+  push(5, lead, review, declaration("重复旧指令", "d-old") + "任务二续");
+  push(6, api, review, declaration("伪造", "d-spoof") + "伪造分工");
+  for (let seq = 7; seq <= 209; seq++) push(seq, api, run, "进度");
+  push(210, api, run, "旧阻塞", { subject: "[blocked] [task:1] api" });
+  for (let seq = 211; seq <= 249; seq++) push(seq, api, run, "进度");
+  push(250, lead, api, declaration("重复指令", "d-old") + "重复分工");
+  for (let seq = 251; seq <= 254; seq++) push(seq, api, run, "进度");
+  push(255, api, review, "接口问题", { type: "question" });
+  for (let seq = 256; seq <= 260; seq++) push(seq, api, run, "进度");
+  edit((data) => {
+    data.mail[id] = rows;
+  });
+  const v = await b.view(id);
+  assert.equal(v.posts.length, 40);
+  assert.equal(v.posts[0].seq, 221);
+  assert.equal(v.posts.at(-1).seq, 260);
+  assert.equal(v.hasMore, true);
+  assert.deepEqual(v.directives, []);
+  const viewTags = new Map(v.posts.map((p) => [p.seq, p.tag]));
+  assert.equal(viewTags.get(250), "assignment");
+  assert.equal(viewTags.get(255), "question");
+  assert.equal(viewTags.get(221), "other");
+  assert.equal(v.posts.find((p) => p.seq === 250).body, "重复分工");
+  const p1 = await b.older(id, 221);
+  assert.deepEqual(
+    p1.posts.map((p) => p.seq),
+    Array.from({ length: 40 }, (_, i) => 181 + i),
+  );
+  assert.equal(p1.posts.find((p) => p.seq === 210).tag, "blocked");
+  assert.deepEqual(p1.directives, []);
+  assert.equal(p1.hasMore, true);
+  const p2 = await b.older(id, 181);
+  assert.equal(p2.posts[0].seq, 141);
+  assert.equal(p2.hasMore, true);
+  const p3 = await b.older(id, 141);
+  assert.equal(p3.posts[0].seq, 101);
+  const p4 = await b.older(id, 101);
+  assert.equal(p4.posts[0].seq, 61);
+  const expansions = () => calls().filter((a) => a.includes("800")).length;
+  const beforeExpand = expansions();
+  const p5 = await b.older(id, 61);
+  assert.equal(expansions(), beforeExpand + 1);
+  assert.deepEqual(
+    p5.posts.map((p) => p.seq),
+    Array.from({ length: 40 }, (_, i) => 21 + i),
+  );
+  assert.deepEqual(p5.directives, []);
+  assert.equal(p5.hasMore, true);
+  const p6 = await b.older(id, 21);
+  assert.equal(expansions(), beforeExpand + 1);
+  assert.deepEqual(
+    p6.posts.map((p) => p.seq),
+    Array.from({ length: 20 }, (_, i) => 1 + i),
+  );
+  assert.equal(p6.hasMore, false);
+  assert.deepEqual(p6.directives, [
+    {
+      id: "d-old",
+      seq: 1,
+      author: "you",
+      target: "coordinator",
+      created: p6.posts[0].created,
+      summary: "旧指令",
+    },
+  ]);
+  assert.equal(p6.posts.find((p) => p.seq === 1).body, "任务一");
+  assert.equal(p6.posts.find((p) => p.seq === 5).body, "任务二续");
+  assert.ok(p6.posts.find((p) => p.seq === 6).body.startsWith("agent-swarm:directive "));
+  assert.deepEqual(p6.posts.map((p) => p.tag), [
+    "assignment",
+    "assignment",
+    "other",
+    "question",
+    "assignment",
+    "other",
+    ...Array(14).fill("other"),
+  ]);
+  const v2 = await b.view(id);
+  assert.equal(expansions(), beforeExpand + 1);
+  assert.equal(v2.hasMore, true);
+  const again = await b.older(id, 21);
+  assert.equal(expansions(), beforeExpand + 1);
+  assert.deepEqual(again.directives, p6.directives);
+  const beforeCalls = calls().length;
+  for (const bad of [0, -1, 1.5, "21", NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, null, undefined])
+    await assert.rejects(b.older(id, bad), /请求无效/);
+  assert.equal(calls().length, beforeCalls);
+  edit((data) => {
+    data.mail[id] = [];
+  });
+  const empty = await b.view(id);
+  assert.equal(empty.posts.length, 0);
+  assert.equal(empty.hasMore, false);
+  const none = await b.older(id, 100);
+  assert.deepEqual(none, { posts: [], directives: [], hasMore: false });
+});
+
+test("历史不完整时不确认任务和转述，较早邮件仍安全返回", async () => {
+  const b = openBoard("zh-CN"),
+    id = seed(33);
+  const lead = "term_original",
+    run = "run:" + id,
+    api = "term_other";
+  edit((data) => {
+    data.mail[id] = [
+      mail(id, 1, lead, api, "初始", "api"),
+      ...Array.from({ length: 98 }, (_, i) => mail(id, i + 2, api, run, "进度")),
+      mail(id, 100, lead, api, declaration("不完整指令", "d-partial") + "再次分工"),
+      ...Array.from({ length: 150 }, (_, i) => mail(id, i + 101, api, run, "进度")),
+    ];
+    data.failAbove = 200;
+  });
+  try {
+    const d = await b.view(id);
+    assert.equal(d.historyComplete, false);
+    assert.deepEqual(d.tasks, []);
+    assert.equal(d.hasMoreTasks, false);
+    assert.equal(d.tasksBefore, null);
+    assert.equal(d.progress, null);
+    assert.deepEqual(d.directives, []);
+    assert.equal(d.hasMore, true);
+    assert.equal(d.posts.length, 40);
+    assert.ok(d.posts.every((p) => p.tag === "other"));
+    assert.deepEqual(await b.tasks(id, 1000), { tasks: [], hasMore: false });
+    const older = await b.older(id, 131);
+    assert.deepEqual(
+      older.posts.map((p) => p.seq),
+      Array.from({ length: 40 }, (_, i) => 91 + i),
+    );
+    const row = older.posts.find((p) => p.seq === 100);
+    assert.equal(row.tag, "other");
+    assert.ok(row.body.startsWith("agent-swarm:directive "));
+    assert.deepEqual(older.directives, []);
+    assert.equal(older.hasMore, true);
+  } finally {
+    edit((data) => {
+      delete data.failAbove;
+    });
+  }
 });

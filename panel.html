@@ -297,6 +297,7 @@
       padding: 16px var(--pad);
       flex: 1;
     }
+    #availability { padding: 6px var(--pad); background: var(--soft) }
     #detailError:not(:empty) {
       max-height: 18vh;
       overflow: auto;
@@ -304,20 +305,36 @@
     }
     .error { max-height: 20vh; overflow: auto }
     #run { color: var(--quiet); display: block; margin-top: 16px }
-    #segments { display: flex; gap: 4px; margin: 22px 0 6px }
+    #segments { display: flex; gap: 3px; margin: 14px 0 6px }
     #segments i { flex: 1; height: 5px; background: var(--mid); border-radius: 4px }
     #segments .done { background: var(--fg) }
     #segments .blocked { background: var(--warn) }
     #summary { text-align: end; margin-bottom: 14px }
-    .assignment {
-      display: grid;
-      grid-template-columns: 16px minmax(0, 98px) 1fr;
-      align-items: baseline;
-      gap: 8px;
-      padding: 7px 0;
+    #attention:not(:empty) {
+      border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--bg));
+      border-radius: var(--radius);
+      padding: 6px 11px;
+      margin-bottom: 16px;
     }
-    .assignment .brief { opacity: .82; white-space: pre-wrap }
-    .assignment.done .brief { color: var(--quiet) }
+    #attention h2 { font-size: 13px }
+    #attention > div, .assignment { border-top: 1px solid var(--soft); padding: 9px 0 }
+    #attention p, .assignment p { margin: 4px 0 0; white-space: pre-wrap }
+    #attention button, #older, #olderTasks { font-size: 12px; padding: 3px 7px }
+    .assignment .brief { padding-left: 20px }
+    .assignment small { margin-left: auto }
+    .superseded { color: var(--quiet) }
+    #mailFilters {
+      display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+      padding: 9px var(--pad); gap: 5px; border-bottom: 1px solid var(--soft);
+    }
+    #mailFilters > * {
+      background: var(--card); color: var(--fg); border: 1px solid var(--mid);
+      border-radius: var(--radius); padding: 4px; min-width: 0; font: inherit; font-size: 12px;
+    }
+    #mailFilters input { padding-inline: 8px }
+    #mailInfo { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 4px }
+    .tag { background: var(--soft); border-radius: 4px; padding: 1px 5px; font-size: 11px }
+    .tag.blocked, .tag.decision, .tag.approval { color: var(--warn) }
     .mark {
       display: inline-grid;
       place-items: center;
@@ -523,6 +540,23 @@
       font-weight: 650;
       padding: 12px 0;
     }
+    #guide #skillTargets {
+      display: grid;
+      gap: 8px;
+      margin: 0 0 12px;
+    }
+    #guide .skillTarget {
+      display: grid;
+      gap: 6px;
+      padding: 12px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+    #guide .skillTarget .row { justify-content: space-between }
+    #guide .skillPath { overflow-wrap: anywhere }
+    #guide .skillTarget button { justify-self: start }
+    #guide #skillNote { margin: 6px 0 0 }
     @media (max-width: 366px) {
       body:has(#detail:not([hidden])) header .grow { display: none }
       #split { margin-left: auto }
@@ -533,7 +567,8 @@
       .split #bar { padding-right: var(--pad) }
       .split #bar .grow { margin-right: 42px }
       .split header { top: 2px }
-      .assignment { grid-template-columns: 14px minmax(0, 25%) 1fr }
+      #mailFilters { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+      #mailFilters input { grid-column: 1 / -1 }
       .member { gap: 8px }
       .member .status { display: block; margin-left: 0 }
     }
@@ -627,6 +662,12 @@
     <p class="dim" data-i18n="delivery"></p>
     <h2 data-i18n="install"></h2>
     <p data-i18n="installIntro"></p>
+    <div id="skillManager" hidden>
+      <h3 data-i18n="pluginSkill"></h3>
+      <p data-i18n="pluginSkillIntro"></p>
+      <div id="skillTargets"></div>
+      <p id="skillNote" class="dim" aria-live="polite"></p>
+    </div>
     <h3 data-i18n="npx"></h3>
     <p id="sourceHint" aria-live="polite"></p>
     <div class="example" id="installExample" hidden>
@@ -657,17 +698,27 @@
       <div id="tabs" role="tablist"></div>
     </div>
     <div id="detailError" class="warn" role="status"></div>
+    <div id="availability" class="dim" hidden></div>
     <section id="overview" role="tabpanel" tabindex="0">
+      <div id="attention"></div>
       <h2 data-i18n="assignments"></h2>
       <div class="dim" data-i18n="progressNote"></div>
       <div id="segments" aria-hidden="true"></div>
       <div id="summary" class="dim"></div>
       <div id="tasks"></div>
+      <button id="olderTasks" hidden data-i18n="olderTasks"></button>
       <code id="run"></code>
     </section>
     <section id="board" role="tabpanel" hidden>
+      <div id="mailFilters">
+        <input id="mailSearch" type="search" data-label="mailSearch" />
+        <select id="mailMember" data-label="allMembers"></select>
+        <select id="mailTag" data-label="allTags"></select>
+      </div>
+      <div id="mailInfo"><button id="older" hidden data-i18n="older"></button><span id="count" class="dim" aria-live="polite"></span></div>
       <div class="feed" id="posts" tabindex="0"></div>
       <form id="form">
+        <small id="recipientNotice" role="status" hidden></small>
         <label class="row"><span data-i18n="recipient"></span>
           <select id="recipient" required></select>
         </label>
@@ -715,10 +766,29 @@
       copyStart: { zh: "复制启动示例", en: "Copy example" },
       paste: { zh: "将示例粘贴到已有的 Orca 终端会话。若客户端用 $ 提及技能，请把开头换成 <code>$agent-swarm</code>。", en: "Paste the example into an existing Orca terminal session. If your client uses $ for skills, start with <code>$agent-swarm</code>." },
       edit: { zh: "按需修改任务并发送。当前会话会延续讨论，负责协调成员。", en: "Edit the task and send it. This session keeps the context and coordinates the team." },
-      open: { zh: "返回侧栏打开蜂巢，查看分工和最近 40 封 Run 邮件。收发关系图汇总最近 200 封邮件。", en: "Open the swarm in the sidebar to see assignments and the latest 40 Run messages. The graph covers the latest 200 messages." },
+      open: { zh: "打开蜂巢查看任务和待处理事项。看板先显示最近 40 封，可加载更早邮件再筛选。关系图汇总最近 200 封。", en: "Open a swarm to see tasks and blockers. The Board starts with 40 messages; load earlier mail to search further back. The Graph covers the last 200." },
       delivery: { zh: "发送前请选择一位成员。正文中的 @ 不会转发，邮件也不会公开发布。入队不代表已读或完成。若需审批，请回到原会话处理。", en: "Select one recipient. Mentions in the body do not forward mail or create a public post. Queued mail may still be unread. Handle approvals in the original session." },
       install: { zh: "安装 Skill", en: "Install the skill" },
-      installIntro: { zh: "插件不会自动安装 Skill。可用 npx 安装，也可让 AI 代装。", en: "The plugin does not install the skill automatically. Use npx or ask your AI assistant." },
+      installIntro: { zh: "插件不会自动写入技能目录。可在本页核对目录和版本后点击安装，也可用 npx 或让 AI 代装。", en: "The plugin never writes skill folders automatically. Check the folder and version here to install, or use npx or ask your AI assistant." },
+      pluginSkill: { zh: "从当前插件安装", en: "Install from this plugin" },
+      pluginSkillIntro: { zh: "核对目标目录和版本后点击安装或更新。不会覆盖未知或修改过的文件、符号链接或目录。", en: "Check the target folder and version before installing or updating. Unknown or edited files, symlinks and folders are never overwritten." },
+      skillShared: { zh: "共享技能目录", en: "Shared skill folder" },
+      skillClaude: { zh: "Claude Code", en: "Claude Code" },
+      skillNotInstalled: { zh: "未安装", en: "Not installed" },
+      skillInstalled: { zh: "已安装", en: "Installed" },
+      skillConflict: { zh: "未覆盖现有内容", en: "Existing content not overwritten" },
+      skillReasonSymlink: { zh: "路径含符号链接", en: "Path contains a symlink" },
+      skillReasonPath: { zh: "路径不是文件夹", en: "Path is not a folder" },
+      skillReasonUnmanaged: { zh: "不是由当前插件安装", en: "Not installed by this plugin" },
+      skillReasonOwner: { zh: "由其他安装实例管理", en: "Managed by another installation" },
+      skillReasonEdited: { zh: "文件已修改或被添加", en: "Files edited or added" },
+      skillInstallTo: { zh: "安装到 {n}", en: "Install to {n}" },
+      skillUpdateTo: { zh: "更新 {n}", en: "Update {n}" },
+      skillWorking: { zh: "正在处理 {n}…", en: "Working on {n}…" },
+      skillInstalledTo: { zh: "已安装到 {n}", en: "Installed to {n}" },
+      skillUpdatedTo: { zh: "已更新 {n}", en: "Updated {n}" },
+      skillFailed: { zh: "未能完成技能安装或更新", en: "Could not install or update the skill" },
+      skillRecheck: { zh: "无法确认 Skill 状态，请重新打开帮助核对。", en: "Could not confirm skill status. Reopen Help to check." },
       npx: { zh: "用 npx 安装", en: "Install with npx" },
       checkingSource: { zh: "正在核对插件包内的 Skill…", en: "Checking the bundled skill…" },
       unknownSource: { zh: "无法确认安全的安装路径。请让 AI 核对来源，或按下方说明手动安装。", en: "Could not verify a safe installation path. Ask your assistant to check the source or follow the manual steps below." },
@@ -773,7 +843,15 @@
       done: { zh: "回合结束", en: "Turn ended" },
       unknown: { zh: "状态未知", en: "Unknown" },
       starting: { zh: "启动中", en: "Starting" },
-      disconnected: { zh: "已断开", en: "Disconnected" },
+      offline: { zh: "离线", en: "Offline" },
+      online: { zh: "在线", en: "Online" },
+      offlineHint: { zh: "成员已离线，历史仍可查看。", en: "Member offline. History remains available." },
+      unknownHint: { zh: "暂时无法核实会话，请刷新后重试。", en: "Session unverified. Refresh to try again." },
+      splitHint: { zh: "需确认主控在线及其工作区才能展开。", en: "Opening a split requires a verified coordinator workspace." },
+      noRecipient: { zh: "暂无可核实的在线收件人", en: "No verified recipients online" },
+      historyOnly: { zh: "所有成员均已离线，当前仅可查看历史。", en: "All members offline. History is read-only." },
+      partialLive: { zh: "主控无法连接，仍可联系已核实的在线成员。", en: "Coordinator unavailable. Verified online members are still reachable." },
+      reselect: { zh: "原收件人不可用或身份已变化，请重新选择。", en: "Recipient unavailable or changed. Select again." },
       read: { zh: "已读", en: "Read" },
       queued: { zh: "已入队", en: "Queued" },
       you: { zh: "你", en: "You" },
@@ -791,8 +869,22 @@
       board: { zh: "看板", en: "Board" },
       team: { zh: "成员", en: "Members" },
       network: { zh: "关系图", en: "Graph" },
-      assignments: { zh: "成员分工", en: "Assignments" },
-      progressNote: { zh: "按成员向主控的最新任务回报统计，不含主控。", en: "Based on task reports to the coordinator. The coordinator is excluded." },
+      assignments: { zh: "任务进度", en: "Task progress" },
+      progressNote: { zh: "按派工统计，已被替换的任务不计入进度。", en: "Counts assignments, excluding superseded work." },
+      attention: { zh: "需要关注 · {n}", en: "Needs attention · {n}" },
+      superseded: { zh: "已替换", en: "Superseded" },
+      olderTasks: { zh: "查看更多任务", en: "Show more tasks" },
+      older: { zh: "加载更早邮件", en: "Load earlier" },
+      mailSearch: { zh: "搜索已加载的邮件", en: "Search loaded messages" },
+      allMembers: { zh: "全部成员", en: "All members" },
+      allTags: { zh: "全部标签", en: "All tags" },
+      assignment: { zh: "派工", en: "Assignment" },
+      decision: { zh: "待决定", en: "Decision" },
+      approval: { zh: "待审批", en: "Approval" },
+      question: { zh: "提问", en: "Question" },
+      other: { zh: "其他", en: "Other" },
+      filtered: { zh: "匹配 {n} 封", en: "Matches: {n}" },
+      noMailMatches: { zh: "已加载的邮件中没有匹配项。", en: "No matches in loaded messages." },
       reported: { zh: "已报完成", en: "Reported done" },
       finished: { zh: "{n} 已报完成", en: "{n} reported done" },
       pending: { zh: "待回报", en: "Awaiting report" },
@@ -804,7 +896,6 @@
       received: { zh: "收到 {n} 封", en: "{n} received" },
       replay: { zh: "回放", en: "Replay" },
       stop: { zh: "停止回放", en: "Stop replay" },
-      recent: { zh: "最近 40 封 · 按时间正序", en: "Last 40 · Oldest first" },
       noMail: { zh: "还没有邮件。选择收件人后即可发送。", en: "No messages yet. Choose a recipient to send one." },
       lost: { zh: "连接中断，请从侧栏重新展开关系网。", en: "Connection lost. Reopen the graph from the sidebar." },
       copied: { zh: "已复制", en: "Copied" },
@@ -852,6 +943,7 @@
         if (node.tagName === "BUTTON") node.title = label;
       }
       $("query").placeholder = t("searchHint");
+      $("mailSearch").placeholder = t("mailSearch");
       $("body").placeholder = t($("body").dataset.placeholder);
       heading();
       if (guide) renderSource();
@@ -927,7 +1019,7 @@
         await fn();
       } finally {
         control.removeAttribute("aria-busy");
-        control.disabled = false;
+        control.disabled = control === $("split") && !canReceive(data?.members[0]);
       }
     }
     async function guard(fn) {
@@ -952,21 +1044,106 @@
         hour: "2-digit",
         minute: "2-digit",
       });
-    let source, sourceTicket = 0;
+    let source, sourceTicket = 0, skill, skillBusy = false;
     function renderSource() {
       $("installExample").hidden = !source;
       $("installCommand").textContent = source?.command || "";
       $("sourceHint").textContent = source
         ? t("instruction", source.label)
         : t(source === null ? "unknownSource" : "checkingSource");
+      const usable = skill && typeof skill.version === "string" && Array.isArray(skill.targets) &&
+        skill.targets.every((target) =>
+          target && typeof target.id === "string" && typeof target.path === "string" &&
+          typeof target.token === "string" &&
+          ["missing", "current", "update", "conflict"].includes(target.state));
+      $("skillManager").hidden = !usable;
+      $("skillTargets").replaceChildren();
+      $("skillNote").textContent = "";
+      if (!usable) return;
+      const version = "v" + skill.version;
+      const labels = { agents: "skillShared", claude: "skillClaude" };
+      const reasons = {
+        symlink: "skillReasonSymlink",
+        path: "skillReasonPath",
+        unmanaged: "skillReasonUnmanaged",
+        owner: "skillReasonOwner",
+        edited: "skillReasonEdited",
+      };
+      for (const target of skill.targets) {
+        const card = el("div", undefined, "skillTarget");
+        card.dataset.destination = target.id;
+        card.dataset.state = target.state;
+        const header = el("div", undefined, "row");
+        header.append(
+          el("code", target.path, "skillPath"),
+          el("small", t(labels[target.id] || "pluginSkill")),
+        );
+        let meta;
+        if (target.state === "missing") meta = t("skillNotInstalled") + " · " + version;
+        else if (target.state === "current") meta = t("skillInstalled") + " · " + version;
+        else if (target.state === "update")
+          meta = t("skillInstalled") + " " +
+            (typeof target.installedVersion === "string" ? "v" + target.installedVersion + " → " : "") +
+            version;
+        else {
+          const reason = reasons[target.reason];
+          meta = t("skillConflict") + (reason ? " · " + t(reason) : "");
+        }
+        card.append(header, el("div", meta, "dim"));
+        if (target.state === "missing" || target.state === "update") {
+          const action = target.state === "missing" ? "skillInstall" : "skillUpdate";
+          const control = el("button", t(
+            action === "skillInstall" ? "skillInstallTo" : "skillUpdateTo",
+            target.path,
+          ));
+          control.dataset.skillAction = action;
+          control.dataset.destination = target.id;
+          control.disabled = skillBusy;
+          control.onclick = async () => {
+            if (skillBusy) return;
+            const ticket = sourceTicket;
+            skillBusy = true;
+            renderSource();
+            $("skillNote").textContent = t("skillWorking", target.path);
+            let error;
+            try {
+              const reply = await rpc(action, { destination: target.id, token: target.token });
+              if (reply?.state !== "current") throw Error(t("skillFailed"));
+            } catch (e) {
+              error = e.message || t("skillFailed");
+            }
+            const checked = await rpc("skillCheck").catch(() => null);
+            if (!guide || ticket !== sourceTicket) return;
+            skillBusy = false;
+            skill = checked;
+            renderSource();
+            if (!checked) {
+              $("actionError").textContent = error || t("skillRecheck");
+              return;
+            }
+            $("skillNote").textContent = error || t(
+              action === "skillInstall" ? "skillInstalledTo" : "skillUpdatedTo", target.path,
+            );
+          };
+          card.append(control);
+        }
+        $("skillTargets").append(card);
+      }
     }
     async function loadSource() {
       const ticket = ++sourceTicket;
       source = undefined;
+      skill = undefined;
+      skillBusy = false;
       renderSource();
-      const result = await rpc("skillSource").catch(() => null);
+      const [result, checked] = await Promise.all([
+        rpc("skillSource").catch(() => null),
+        rpc("skillCheck").catch(() => null),
+      ]);
       if (ticket !== sourceTicket || !guide) return;
       const { root, version, pluginKey } = result || {};
+      skill = checked?.pluginKey === pluginKey && checked?.version === version ? checked : null;
+      if (result && !checked) $("actionError").textContent = t("skillRecheck");
       source = null;
       // Only quote absolute host paths. Exclude terminal controls, bidi overrides
       // and smart quotes (PowerShell treats them as string delimiters).
@@ -994,12 +1171,16 @@
         graphSelection = false;
         $("relays").open = false;
         scrollMark = null;
+        resetMail();
+        taskPages = null;
+        $("attention").replaceChildren();
         $("body").style.height = "";
         for (const key of panels) $(key).scrollTop = 0;
         sending = null;
         $("postStatus").textContent = "";
         $("body").value = "";
         $("recipient").replaceChildren(new Option(t("choose"), ""));
+        $("recipientNotice").hidden = true;
         selected = "coordinator";
         $("detail").inert = true;
         data = null;
@@ -1193,6 +1374,7 @@
         const dates = el("span", undefined, "dates");
         dates.append(runDate("created", r.created, fullDate), runDate("updated", r.last, fullDate));
         item.append(title, el("small", runCounts(r)), dates);
+        if (r.progress?.blocked) item.append(el("small", t("blocked") + " · " + r.progress.blocked, "warn"));
         if (r.errors?.length) item.append(el("small", r.errors.join(" "), "warn"));
         const row = el("div", undefined, "runRow");
         row.append(item, action);
@@ -1286,19 +1468,66 @@
       icon.setAttribute("aria-label", icon.title);
       return icon;
     }
+    let taskPages;
+    $("olderTasks").onclick = () => guard(() => busy($("olderTasks"), async () => {
+      const pages = taskPages;
+      const result = await rpc("tasks", { before: pages.before });
+      if (taskPages !== pages) return;
+      pages.tasks = result.tasks.concat(pages.tasks);
+      pages.before = result.hasMore ? result.tasks[0].assignedSeq : null;
+      overview(data);
+    }));
+    const tagLabel = key => t(key === "done" ? "reported" : key);
+    function attention(d) {
+      const root = $("attention");
+      const blocked = new Map(d.tasks.filter(task => task.report === "blocked").map(task => [task.name, task]));
+      const rows = [];
+      for (const m of d.members) {
+        const task = blocked.get(m.name);
+        // Live waiting is a signal to inspect the terminal, never proof of an approval request.
+        if (!task && m.state !== "waiting" && m.state !== "blocked") continue;
+        const row = el("div");
+        const info = el("div", undefined, "row");
+        const state = task ? task.attention || "blocked" : m.state;
+        info.append(el("b", "@" + m.name, "grow"), el("span", t(state), "tag " + state));
+        if (canReceive(m)) info.append(focusButton(m));
+        else info.append(el("small", stateLabel(m.presence)));
+        row.append(info);
+        if (task) row.append(el("p", "#" + task.reportSeq + " · " + (task.reason || task.brief)));
+        rows.push(row);
+      }
+      root.replaceChildren();
+      if (rows.length) root.append(el("h2", t("attention", rows.length)), ...rows);
+    }
     function overview(d) {
+      attention(d);
       const progress = d.progress;
       $("segments").replaceChildren();
       $("tasks").replaceChildren();
       $("summary").textContent = !progress ? t("partial") : !progress.total ? t("noWorkers")
         : t("finished", progress.done + "/" + progress.total) +
           (progress.blocked ? " · " + t("blocked") + " " + progress.blocked : "");
-      for (const m of d.members.slice(1)) {
-        const row = el("div", undefined, "assignment " + m.report);
-        row.append(mark(m), el("b",m.name), el("span", m.brief || "—","brief"));
-        $("tasks").append(row);
-        if (progress) $("segments").append(el("i", undefined, m.report));
+      if (progress) {
+        for (const state of ["done", "blocked", "pending"]) {
+          if (!progress[state]) continue;
+          const segment = el("i", undefined, state);
+          segment.style.flexGrow = progress[state];
+          $("segments").append(segment);
+        }
       }
+      // Older active assignments also appear in the live view. Keep its status authoritative.
+      const tasks = new Map(taskPages.tasks.map(task => [task.assignedSeq, task]));
+      for (const task of d.tasks) tasks.set(task.assignedSeq, task);
+      for (const task of [...tasks.values()].sort((a, b) => b.assignedSeq - a.assignedSeq)) {
+        const row = el("div", undefined, "assignment " + task.report);
+        const head = el("div", undefined, "row");
+        const seq = "#" + task.assignedSeq + (task.reportSeq ? " → #" + task.reportSeq : "");
+        head.append(mark(task), el("b", "@" + task.name), el("span", tagLabel(task.report), "tag " + task.report), el("small", seq));
+        row.append(head, el("p", task.brief || "—", "brief"));
+        if (task.reason && task.report !== "blocked") row.append(el("p", task.reason, "brief dim"));
+        $("tasks").append(row);
+      }
+      $("olderTasks").hidden = !taskPages.before;
     }
     function profile(m, graph = false) {
       const box = el("div", undefined, "profile");
@@ -1312,14 +1541,14 @@
         box.append(el("p", [m.address, m.session, ...counts].filter(Boolean).join(" · "), "dim"));
       }
       const actions = el("div",undefined,"row");
-      if (m.handle && m.address) {
-        const focus = button(t("focus"), () => busy(focus, () => rpc("focus", { target: m.address })));
-        actions.append(focus);
-      }
+      if (m.address && !canReceive(m))
+        box.append(el("p", t(m.presence === "offline" ? "offlineHint" : "unknownHint"), "dim"));
       if (canReceive(m)) {
+        actions.append(focusButton(m));
         const choose = button(t("setRecipient"), () => {
           if (sending) return;
           $("recipient").value = m.address;
+          $("recipientNotice").hidden = true;
           updateSend();
           showTab("board");
           $("body").focus();
@@ -1344,7 +1573,9 @@
         const avatar = face(m.name);
         if (m.report) avatar.append(mark(m));
         const bio = el("div", undefined, "grow");
-        bio.append(el("b",m.name), el("span",stateLabel(m.state),"status"),
+        const status = canReceive(m) && m.state !== "unknown"
+          ? t("online") + " · " + stateLabel(m.state) : stateLabel(m.presence);
+        bio.append(el("b",m.name), el("span",status,"status"),
           el("small", m.brief || m.address));
         const total = el("span",undefined,"dim total");
         total.title = m.sent == null ? t("unknownSent") : t("sentCount",m.sent);
@@ -1563,13 +1794,18 @@
       if (activeTab === "network" && data && !guide) draw(data);
     });
     function canReceive(m) {
-      return !!m.address;
+      return m?.presence === "online" && !!m.binding;
+    }
+    function focusButton(m) {
+      const focus = button(t("focus"), () => busy(focus, () =>
+        rpc("focus", { target: m.address, binding: m.binding })));
+      return focus;
     }
     function recipient() {
       return data?.members.find(m => canReceive(m) && m.address === $("recipient").value);
     }
     function updateSend() {
-      $("recipient").disabled = !!sending;
+      $("recipient").disabled = !!sending || !data?.members.some(canReceive);
       for (const control of document.querySelectorAll(".choose")) control.disabled = !!sending;
       $("send").disabled = !!sending || !recipient() || !$("body").value.trim();
     }
@@ -1578,22 +1814,139 @@
       input.style.height = "auto";
       input.style.height = input.scrollHeight + "px";
     }
-    $("recipient").onchange = updateSend;
+    $("recipient").onchange = () => {
+      $("recipientNotice").hidden = true;
+      updateSend();
+    };
     $("body").oninput = () => { rememberPosition(); fitBody(); updateSend(); restorePosition(); };
     function mailName(name) {
       if (name === "you") return t("you");
       return data.members.some(m => m.name === name) ? "@" + name : name;
     }
+    const mailMember = $("mailMember"), mailTag = $("mailTag"), mailSearch = $("mailSearch");
+    let loadedMail, paging;
+    function resetMail() {
+      loadedMail = paging = null;
+      mailSearch.value = mailMember.value = mailTag.value = "";
+      $("older").disabled = false;
+    }
+    function filterOptions(control, label, values, format) {
+      const selected = control.value;
+      control.replaceChildren(new Option(t(label), ""), ...values.map(key => new Option(format(key), key)));
+      if (values.includes(selected)) control.value = selected;
+    }
+    function updateMail(d) {
+      filterOptions(mailMember, "allMembers", [...d.members.map(m => m.name), "you"], mailName);
+      filterOptions(mailTag, "allTags", ["assignment", "done", "blocked", "decision", "approval", "question", "other"], tagLabel);
+      // Retain explicitly requested pages only while the rolling window still overlaps.
+      if (loadedMail) {
+        const head = d.posts[0];
+        const overlap = head && loadedMail.posts.findIndex(p => p.id === head.id && p.seq === head.seq);
+        if (!head || overlap < 0 || !d.historyComplete || !d.hasMore) loadedMail = null;
+        else {
+          loadedMail.posts.splice(overlap, loadedMail.posts.length - overlap, ...d.posts);
+          loadedMail.directives = loadedMail.directives.filter(entry => entry.seq < head.seq)
+            .concat(d.directives.filter(entry => entry.seq >= head.seq));
+        }
+      }
+      renderMail();
+    }
+    $("older").onclick = () => guard(async () => {
+      const source = loadedMail || data;
+      const before = source.posts[0].seq;
+      const ticket = paging = {};
+      $("older").disabled = true;
+      try {
+        const page = await rpc("older", { before });
+        if (ticket !== paging) return;
+        const current = loadedMail || data;
+        if (current.posts[0]?.id !== source.posts[0].id || current.historyComplete !== source.historyComplete) return;
+        rememberPosition();
+        loadedMail = {
+          posts: page.posts.concat(current.posts),
+          directives: page.directives.concat(current.directives.filter(entry => entry.seq >= before)),
+          hasMore: page.hasMore,
+          historyComplete: current.historyComplete,
+        };
+        renderMail();
+        restorePosition();
+      } finally {
+        if (ticket === paging) {
+          paging = null;
+          $("older").disabled = false;
+        }
+      }
+    });
+    function filterMail() {
+      scrollMark = null;
+      renderMail();
+      restorePosition();
+    }
+    mailMember.onchange = mailTag.onchange = filterMail;
+    mailSearch.oninput = event => { if (!event.isComposing) filterMail(); };
+    mailSearch.oncompositionend = filterMail;
+    function renderMail() {
+      const { posts, directives, hasMore } = loadedMail || data;
+      const linked = new Map(directives.map(entry => [entry.seq, entry]));
+      const member = mailMember.value, tag = mailTag.value, query = mailSearch.value.trim().toLowerCase();
+      const root = $("posts");
+      root.replaceChildren();
+      $("older").hidden = !hasMore;
+      let matches = 0;
+      for (const p of posts) {
+        const delivery = p.deliveries[0];
+        const relay = linked.get(p.seq);
+        if (member && p.author !== member && delivery.target !== member) continue;
+        if (tag && p.tag !== tag) continue;
+        const route = mailName(p.author) + " → " + mailName(delivery.target);
+        if (query && ![route, "#" + p.seq, p.subject, p.body, relay?.summary].some(s => s?.toLowerCase().includes(query))) continue;
+        matches++;
+        if (relay) root.append(relayEvent(relay));
+        const card = el("article");
+        card.dataset.event = "mail:" + p.seq;
+        card.dataset.seq = p.seq;
+        const content = el("div",undefined,"grow");
+        const info = el("div",undefined,"row");
+        info.append(el("b", route), el("span", tagLabel(p.tag), "tag " + p.tag),
+          el("time",time(p.created) + " · " + stateLabel(delivery.state)),
+          el("small","#" + p.seq,"seq"));
+        content.append(info);
+        if (p.subject) content.append(el("p",p.subject,"dim"));
+        content.append(el("p",p.body));
+        card.append(face(p.author),content);
+        root.append(card);
+      }
+      $("count").textContent = !posts.length ? "" : member || tag || query ? t("filtered", matches + "/" + posts.length)
+        : t(posts.length === 1 ? "singleLoaded" : "loaded", posts.length);
+      if (!matches) root.append(el("p", t(posts.length ? "noMailMatches" : "noMail"), "dim"));
+    }
     function detail(d) {
       if (split ? data && d.id !== data.id : d.id !== id) throw Error(t("mismatch"));
       rememberPosition();
       const prior = recipient();
+      // A shifted window, or a formerly active task retiring beyond it, invalidates earlier pages.
+      if (!taskPages || d.tasksBefore !== data.tasksBefore ||
+          (d.tasksBefore && d.tasks.length !== data.tasks.length)) {
+        taskPages = { tasks: [], before: d.tasksBefore };
+      }
       data = d;
-      const options = d.members.filter(canReceive).map(m =>
-        new Option("@" + m.name + " · " + m.address, m.address));
-      $("recipient").replaceChildren(new Option(t("choose"), ""), ...options);
-      if (prior && d.members.some(m => canReceive(m) && m.address === prior.address && m.name === prior.name))
-        $("recipient").value = prior.address;
+      const options = d.members.map(m => {
+        const option = new Option("@" + m.name + " · " + (canReceive(m) ? m.address : stateLabel(m.presence)), m.address);
+        option.disabled = !canReceive(m);
+        return option;
+      });
+      const prompt = d.members.some(canReceive) ? "choose" : "noRecipient";
+      const availability = $("availability");
+      availability.hidden = canReceive(d.members[0]);
+      availability.textContent = availability.hidden ? "" : t(prompt === "choose" ? "partialLive"
+        : d.members.every(m => m.presence === "offline") ? "historyOnly" : "unknownHint");
+      $("recipient").replaceChildren(new Option(t(prompt), ""), ...options);
+      if (prior) {
+        if (d.members.some(m => m.binding === prior.binding && m.address === prior.address && m.name === prior.name))
+          $("recipient").value = prior.address;
+        else $("recipientNotice").hidden = false;
+      }
+      $("recipientNotice").textContent = t("reselect");
       $("title").textContent = d.title;
       $("run").textContent = d.id;
       $("meta").textContent = [runCounts(d), t("started", time(d.created))].join(" · ");
@@ -1606,33 +1959,12 @@
       $("who").replaceChildren(...(graphSelection && selection ? [profile(selection,true)] : []));
       overview(d);
       members(d);
-      const root = $("posts");
-      const count = el("div",d.posts.length ? t("recent") : "", "dim");
-      count.id = "count";
-      root.replaceChildren(count);
-      if (!d.posts.length) root.append(el("p", t("noMail"), "dim"));
-      const linked = new Map(directives.map(entry => [entry.seq, entry]));
-      for (const p of d.posts) {
-        if (linked.has(p.seq)) root.append(relayEvent(linked.get(p.seq)));
-        const card = el("article");
-        card.dataset.event = "mail:" + p.seq;
-        card.dataset.seq = p.seq;
-        const delivery = p.deliveries[0];
-        const content = el("div",undefined,"grow");
-        const info = el("div",undefined,"row");
-        info.append(el("b", mailName(p.author) + " → " + mailName(delivery.target)),
-          el("time",time(p.created) + " · " + stateLabel(delivery.state)),
-          el("small","#" + p.seq,"seq"));
-        content.append(info);
-        if (p.subject) content.append(el("p",p.subject,"dim"));
-        content.append(el("p",p.body));
-        card.append(face(p.author),content);
-        root.append(card);
-      }
+      updateMail(d);
       showTab(activeTab);
       $("detail").style.visibility = "";
       $("detail").inert = false;
-      $("split").disabled = $("split").hasAttribute("aria-busy");
+      $("split").disabled = !canReceive(d.members[0]) || $("split").hasAttribute("aria-busy");
+      $("split").title = canReceive(d.members[0]) ? "" : t("splitHint");
       updateSend();
     }
     let sending = null, refreshAfterSend = -1;
@@ -1652,7 +1984,16 @@
         }
         $("notice").textContent = "";
       } catch (e) {
-        if (ticket === epoch) report(split ? t("lost") : e);
+        if (ticket !== epoch) return;
+        if (data && previous !== "failed") {
+          // Keep history and drafts, but never act on a stale snapshot. Re-render even
+          // if the first successful refresh returns exactly the pre-failure data.
+          previous = "failed";
+          detail({ ...data, workspace: null, members: data.members.map(m => ({
+            ...m, presence: "unknown", binding: null, state: "unknown",
+          })) });
+        }
+        report(split ? t("lost") : e);
       } finally {
         if (ticket === loading) loading = -1;
         if (ticket === refreshAfterSend && ticket === epoch) {
@@ -1691,7 +2032,8 @@
         }
       };
     }
-    $("split").onclick = () => guard(() => busy($("split"), () => rpc("split", { theme: currentTheme() })));
+    $("split").onclick = () => guard(() => busy($("split"), () =>
+      rpc("split", { theme: currentTheme(), binding: data.members[0].binding })));
     $("form").onsubmit = async (e) => {
       e.preventDefault();
       const body = $("body").value.trim();
@@ -1706,7 +2048,7 @@
       status.textContent = t("sending", member.name);
       restorePosition();
       try {
-        const receipt = await rpc("post", { body, target: member.address });
+        const receipt = await rpc("post", { body, target: member.address, binding: member.binding });
         if (ticket !== sending) return;
         if (!receipt.messageId) throw Error(t("unconfirmed"));
         if ($("body").value.trim() === body) { $("body").value = ""; fitBody(); }

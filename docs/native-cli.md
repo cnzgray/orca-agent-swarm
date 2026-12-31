@@ -20,11 +20,15 @@ Agent Swarm 的技能调用名为 `agent-swarm`。为兼容已有蜂巢，Run �
 - 唤醒是处理邮件的提示。独立终端按 Orca 给自己的唤醒指令执行 `check`，仅在缺少时补上 `--environment local`。自行追加 `--run` 可能触发 `consumer_fenced`，此时停止消费，用只读 inbox 核对登记和终端归属。成员可能已通过 inbox 看过邮件，即使 `read=0`。同一批通知可能涉及多个 Run。消息已入队或被 check 消费，仍可能在等待用户批准。验证任务结果需查看成员报告和运行证据。参见[等待投递的条件](https://github.com/stablyai/orca/blob/v1.4.327/src/main/runtime/orchestration/mailbox/delivery-hold/mailbox-delivery-hold.ts)及 `orca orchestration check --help`。
 - 面板按当前安装键署名。其他键发出的邮件保留原始地址。地址仅用于区分来源，不能证明用户授权。每次发送必须选择一个有效收件人。正文提及和原生广播不会自动相互转换。
 
+## 任务和待处理事项
+
+每封主控给已登记成员的有效派工信（含首次登记）以原生 `sequence` 标识该 Run 中的一项任务。每名成员同一时间处理一项派工。已报完成的任务保留在进度中，未完任务被替换时只保留历史。向主控回报使用 `[done] [task:N]` 或 `[blocked] [task:N]`，N 是派工邮件序号。待用户决定或审批时，在受阻主题中分别加 `[decision]` 或 `[approval]`，正文先写具体问题。编号不匹配的迟到回报不更新当前任务；旧版无编号回报仍按时间归入该成员当时的派工。审批须回原会话核对。
+
 ## 可见历史与数据边界
 
 `inbox --run R --full` 可汇总该 Run 各邮箱，`--terminal run:R` 只看主控邮箱。省略范围可能读到无关邮件。inbox 保留未读状态，按 sequence 降序取最新记录。序号跨 Run 可能不连续。该版本没有公开的 before 或 since 翻页参数，增加 limit 后应按消息 ID 去重。参见[收件箱读取](https://github.com/stablyai/orca/blob/v1.4.327/src/main/runtime/orchestration/db/messages/inbox-reply-read.ts)与[消息接口](https://github.com/stablyai/orca/blob/v1.4.327/src/main/runtime/rpc/methods/orchestration/messaging/message-methods.ts)。
 
-面板展示最近 40 封邮件，用最近 200 封的实际地址计算收发边。名单需要更早的登记时扩大读取范围。无法确认完整名单时限制成员投递。消息窗口无法证明完整协作历史，也无法还原旧版独立消息板上没有收件人的帖子。插件不会导入或删除旧板记录。
+看板先展示最近 40 封邮件，每次加载更早邮件时以当前最早的序号为界，搜索仅针对已加载内容。关系图始终用最近 200 封的实际地址计算收发边。名单需要更早的登记时扩大读取范围。无法确认完整名单时限制成员投递。消息窗口无法证明完整协作历史，也无法还原旧版独立消息板上没有收件人的帖子。插件不会导入或删除旧板记录。
 
 [Worker](../worker.mjs) 为右侧分屏提供单个 Run 的临时回环服务。读取安装来源只对侧栏开放。分屏令牌、CLI 参数和本机诊断信息的注意事项见[权限与历史](../README.zh-CN.md#数据与历史)。
 

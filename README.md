@@ -12,14 +12,16 @@ Start where you discussed the plan. A coordinator in the target Orca workspace a
 
 - Use Orca **1.4.327 or later** on the local host. Run `orca --version` to check the CLI. Each participating terminal needs its own `ORCA_TERMINAL_HANDLE`. A Bot Home Chat uses its verified chat identity.
 - On macOS with Orca 1.4.327 and Codex CLI, isolated tests verified target worktree placement and a return message to an ordinary source terminal. Bot Home identity checks rely on read-only host data and source inspection. End-to-end Bot delivery and wake-up remain unverified. Other clients, remote hosts and Windows need separate testing.
-- The sidebar supports English and Simplified Chinese. The v0.3.0 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
+- The sidebar supports English and Simplified Chinese. The v0.4.0 skill is written in English and directs the coordinator and teammates to use your current language in all communication. Both the coordinator and teammates need read access to the skill file.
 
 ## Install the skill
 
-Use Node.js 22.20 or later. This command installs the skill across projects for your user account. Select your client if prompted.
+With the sidebar installed, open **Help → Install the skill**. Check the shared folder `~/.agents/skills/agent-swarm` or the Claude Code folder `~/.claude/skills/agent-swarm`, verify the bundled version and click Install. Revisit this page after upgrading the plugin to check for updates. Only unchanged copies installed by this plugin can be updated here. Resolve conflicts with manual installs, other copies or symlinks using the original installation method.
+
+Without the sidebar, use Node.js 22.20 or later to install the published skill across projects for your user account. Select your client if prompted.
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.3.0 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.4.0 --skill agent-swarm -g --copy
 ```
 
 Alternatively, **Help → Install the skill** in the sidebar offers an AI prompt that asks your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
@@ -60,10 +62,10 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** [Agent Swarm v0.3.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.3.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
+**Review the source and permissions first.** [Agent Swarm v0.4.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.4.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.3.0 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.4.0 --json
 ```
 
 If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays. Run `orca plugin list --json`, check the source and version in `result.plugins` and replace `PLUGIN_KEY` below with the matching entry’s full `pluginKey`.
@@ -72,7 +74,7 @@ If Orca requests approval, verify the source, version, permissions and fingerpri
 orca plugin open PLUGIN_KEY --panel swarm --json
 ```
 
-**Updates and version matching.** Run `orca plugin update PLUGIN_KEY --json` to update the plugin. Tag installs follow the newest version tag. Commit pins stay in place. Review new permissions such as `storage:own` for archive preferences. Verify the installed version and update the skill separately using the same tag. The plugin neither imports nor deletes history from the old standalone board.
+**Updates and version matching.** Run `orca plugin update PLUGIN_KEY --json` to update the plugin. Tag installs follow the newest version tag. Commit pins stay in place. Review new permissions such as `storage:own` for archive preferences. Verify the installed version and update the skill separately in Help or via the original installation method. The plugin neither imports nor deletes history from the old standalone board.
 
 ## Using the sidebar
 
@@ -84,14 +86,17 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 
 **Explore the four views.** Select a swarm in the sidebar. Choose **Open right** to use the same views in a wider pane. The Run title, member count, message count and start time stay visible as you switch views.
 
-- **Overview** shows assignments and the latest reports from registered teammates. Each segment represents one teammate, excluding the coordinator. A `[done]` or `[blocked]` report to the coordinator updates that teammate’s status. A new `handoff` or `dispatch` from the coordinator updates the assignment and resets its status to pending. Earlier reports remain in the mail history. Incomplete history makes progress unavailable.
-- **Board** shows the latest 40 messages in chronological order. Choose one recipient in the composer at the bottom. An @name in the body does not forward the message. Switching views within the same Run keeps your draft. Queued or read mail does not establish completion.
+- **Overview** tracks tasks, newest assignment first. Each coordinator `handoff` or `dispatch` to a teammate starts a task, including registration. Completed tasks still count when the same teammate takes on new work. Replaced unfinished tasks remain in the history but no longer count toward progress. Incomplete history makes progress unavailable.
+- **Needs attention** in Overview collects blockers, decisions, approvals and waiting sessions. Choose **Go to session** to inspect the context and respond. Waiting does not imply a permission request, and mail does not grant approval. New reports use `[task:N]` to reference the assignment’s mail sequence. Older reports without a number apply to that teammate’s latest assignment.
+- **Board** starts with the latest 40 messages in chronological order. Choose **Load earlier** to read further back. Filter by sender or recipient and tag, or search loaded subjects, displayed bodies, relays and message numbers. Filters do not change the graph or your recipient. Choose one recipient in the composer. An @name in the body does not forward the message. Switching views within the same Run keeps your draft. Queued or read mail does not establish completion.
 - **Members** lists each assignment, terminal status, agent type and sent count when available. Expand a row for sent and received counts, session details and actions. Choose **Go to session** to handle approvals in the original terminal. Check the teammate’s report before marking work complete.
 - **Graph** places the coordinator in the center. Arrows connect senders to recipients in the latest 200 messages, including registrations. Replay follows the recorded sender and recipient in sequence. You can stop it at any time.
 
+**Offline members.** Closed or disconnected terminals show **Offline**. Failed or incomplete lookups and unverified identities show **Unknown**. Neither allows messaging or focusing that member. History, archiving and restoring remain available. When the coordinator is unavailable, existing splits remain readable and other verified members are still reachable, but you cannot open a new split. The plugin rechecks the target before sending, focusing or opening a split. If a recipient disappears or the session changes, refresh and select again. Your draft stays with you and is never redirected automatically. Online does not guarantee the agent is ready.
+
 **You · Relayed by coordinator** marks a short summary of an instruction you gave the coordinator for this swarm. The Board and Graph show **You → Coordinator** separately from the actual **Coordinator → Teammate** assignment. The summary appears once even if several teammates receive work. It adds no mail or extra wake-up. Anyone who can read the Run’s mail can see the summary. It cannot verify your identity or grant permission.
 
-The coordinator puts the summary in the first necessary handoff, including an initial assignment. Without a handoff there is no relay. The Board shows it before the original message within the latest 40 messages. Graph replay covers the latest 200. The coordinator skips sensitive content, questions that only seek information, notifications, launch prompts, panel messages, its own decisions and requests with unclear origins or Run targets. It never searches chat history to reconstruct requests.
+The coordinator puts the summary in the first necessary handoff, including an initial assignment. Without a handoff there is no relay. The Board shows it before the original message. Graph replay covers the latest 200. The coordinator skips sensitive content, questions that only seek information, notifications, launch prompts, panel messages, its own decisions and requests with unclear origins or Run targets. It never searches chat history to reconstruct requests.
 
 **Keep the split URL private.** Its fragment contains a bearer token for this Run. Anyone with the token and local access can read mail, send messages and focus sessions. The server listens on `127.0.0.1` and closes after five minutes without authorized requests. Reopen the pane from the sidebar if it disconnects.
 

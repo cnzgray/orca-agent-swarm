@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,6 +39,9 @@ const strings = {
       "Mail history is incomplete. Only the coordinator can receive mail until membership is verified.",
     cursor: "Orca returned a repeated page cursor.",
     recipient: "Select a recipient registered in this Run.",
+    offline: "This member is offline. History is still available.",
+    unknown: "Could not verify the live session. Refresh and try again.",
+    changed: "The session binding changed. Refresh and select the member again.",
     length: "Enter a message of 1 to 4,000 characters.",
     subject: "Agent Swarm · User message",
     receipt:
@@ -45,9 +49,7 @@ const strings = {
     tooLarge: "The request is too large.",
     invalid: "Invalid request.",
     unavailable: "This action is unavailable.",
-    terminal: "No terminal is linked to this member.",
     focus: "Orca did not confirm the switch. Check the terminal connection.",
-    workspace: "Could not locate the coordinator’s workspace.",
     server: "Could not open the local split view.",
     identity: "Could not verify this Agent Swarm installation.",
     skill: "Could not verify the skill bundled with this version.",
@@ -68,15 +70,16 @@ const strings = {
     history: "历史读取不完整，无法核对成员登记，仅可向主控发送",
     cursor: "Orca 返回重复的分页游标",
     recipient: "请选择当前 Run 中已登记的收件人",
+    offline: "成员已离线，仍可查看历史。",
+    unknown: "无法核实实时会话，请刷新后重试。",
+    changed: "会话绑定已变化，请刷新后重新选择成员。",
     length: "请输入 1 至 4000 个字符",
     subject: "Agent Swarm · 用户发言",
     receipt: "未确认目标邮箱回执，请核查邮件，避免重复发送",
     tooLarge: "请求过大",
     invalid: "请求无效",
     unavailable: "操作不可用",
-    terminal: "未绑定终端",
     focus: "Orca 未确认切换，请检查终端是否仍连接",
-    workspace: "无法定位主控工作区",
     server: "无法打开本地分屏视图",
     identity: "无法核实当前 Agent Swarm 插件身份",
     skill: "无法核实当前版本随附的技能",
@@ -212,6 +215,94 @@ function directive(row) {
   }
 }
 
+// Concise snippets keep task history bounded over the panel bridge.
+function snippet(value, max = 200) {
+  if (typeof value !== "string") return "";
+  if (value.length <= max) return value;
+  let out = "";
+  let count = 0;
+  for (const char of value) {
+    if (count++ >= max) return out + "…";
+    out += char;
+  }
+  return out;
+}
+
+function reportOf(subject) {
+  const done = subject.includes("[done]");
+  const attention = subject.includes("[decision]")
+    ? "decision"
+    : subject.includes("[approval]")
+      ? "approval"
+      : null;
+  const blocked = subject.includes("[blocked]") || attention !== null;
+  if (done === blocked) return null;
+  return done ? { report: "done", attention: null } : { report: "blocked", attention };
+}
+
+// null means no marker (legacy report); NaN means a malformed or repeated marker.
+function taskMarker(subject) {
+  const tokens = subject.match(/\[task:[^\]]*\]/g);
+  if (!tokens) return null;
+  if (tokens.length !== 1) return NaN;
+  const value = /^\[task:([1-9]\d*)\]$/.exec(tokens[0])?.[1];
+  const seq = value === undefined ? NaN : Number(value);
+  return Number.isSafeInteger(seq) ? seq : NaN;
+}
+
+const reasonOf = (body) =>
+  typeof body === "string" && body.trim() ? snippet(body) : null;
+
+function publicTask(task) {
+  return {
+    name: task.name,
+    brief: task.brief,
+    assignedSeq: task.assignedSeq,
+    report: task.report,
+    reportSeq: task.reportSeq,
+    attention: task.attention,
+    reason: task.reason,
+  };
+}
+
+function taskPage(history) {
+  if (!history.historyComplete) return { tasks: [], hasMoreTasks: false, tasksBefore: null };
+  const all = history.tasks ?? [];
+  if (!all.length) return { tasks: [], hasMoreTasks: false, tasksBefore: null };
+  const recent = all.slice(-40);
+  const included = new Map();
+  for (const task of all)
+    if (task.report === "pending" || task.report === "blocked")
+      included.set(task.assignedSeq, task);
+  for (const task of recent) included.set(task.assignedSeq, task);
+  const tasks = [...included.values()].sort((a, b) => a.assignedSeq - b.assignedSeq);
+  const hasMoreTasks = tasks.length < all.length;
+  return {
+    tasks: tasks.map(publicTask),
+    hasMoreTasks,
+    tasksBefore: hasMoreTasks ? recent[0].assignedSeq : null,
+  };
+}
+
+function postTag(row, history) {
+  if (history.assignments?.has(row.id)) return "assignment";
+  const report = history.reports?.get(row.id);
+  if (report) return report;
+  if (row.type === "question") return "question";
+  return "other";
+}
+
+function directiveEntry(row, relay) {
+  return {
+    id: relay.id,
+    seq: row.sequence,
+    author: "you",
+    target: "coordinator",
+    created: timestamp(row.created_at),
+    summary: relay.summary,
+  };
+}
+
 function roster(r, messages, previous) {
   const address = "run:" + r.id;
   const lead = {
@@ -230,10 +321,15 @@ function roster(r, messages, previous) {
   const names = new Set(members.map((m) => m.name));
   // Keep only counts for terminals seen before registration, never report markers.
   const unbound = new Map(previous?.unbound);
-  // Retain IDs, never a second copy of the summaries. Only visible mail needs
-  // its per-message decision, but older IDs still suppress later retries.
+  // Retain IDs, never a second copy of the summaries. Every directive row keeps
+  // its first/duplicate decision so older pages deduplicate against full history.
   const directiveIds = new Set(previous?.directiveIds);
   const carriers = new Map(previous?.carriers);
+  const tasks = previous?.tasks ? previous.tasks.map((task) => ({ ...task })) : [];
+  const latestTask = new Map();
+  for (const task of tasks) latestTask.set(task.name, task);
+  const assignments = new Set(previous?.assignments);
+  const reports = new Map(previous?.reports);
   function tally(handle, member, field) {
     if (member) member[field]++;
     else if (terminal(handle)) {
@@ -256,6 +352,7 @@ function roster(r, messages, previous) {
         name,
         address: row.to_handle,
         handle: row.to_handle,
+        registrationId: row.id,
         ...(unbound.get(row.to_handle) ?? { sent: 0, received: 0 }),
       };
       unbound.delete(row.to_handle);
@@ -278,19 +375,47 @@ function roster(r, messages, previous) {
         carriers.set(row.id, !directiveIds.has(relay.id));
         directiveIds.add(relay.id);
       }
-      to.brief = (relay?.body ?? row.body).slice(0, 2000);
+      const brief = relay?.body ?? row.body;
+      to.brief = brief.slice(0, 2000);
       to.report = "pending";
       to.reportSeq = null;
+      const prior = latestTask.get(to.name);
+      if (prior && (prior.report === "pending" || prior.report === "blocked")) {
+        prior.report = "superseded";
+        prior.attention = null;
+      }
+      const task = {
+        name: to.name,
+        brief: snippet(brief),
+        assignedSeq: row.sequence,
+        report: "pending",
+        reportSeq: null,
+        attention: null,
+        reason: null,
+      };
+      tasks.push(task);
+      latestTask.set(to.name, task);
+      assignments.add(row.id);
     }
     if (to === lead && from && from !== lead) {
-      const done = row.subject.includes("[done]");
-      const blocked = row.subject.includes("[blocked]");
-      if (done === blocked) continue;
-      from.report = done ? "done" : "blocked";
+      const parsed = reportOf(row.subject);
+      if (!parsed) continue;
+      const marker = taskMarker(row.subject);
+      const latest = latestTask.get(from.name);
+      if (marker !== null && (!Number.isSafeInteger(marker) || !latest || latest.assignedSeq !== marker))
+        continue;
+      from.report = parsed.report;
       from.reportSeq = row.sequence;
+      if (latest) {
+        latest.report = parsed.report;
+        latest.reportSeq = row.sequence;
+        latest.attention = parsed.attention;
+        latest.reason = reasonOf(row.body);
+      }
+      reports.set(row.id, parsed.attention ?? parsed.report);
     }
   }
-  return { members, unbound, directiveIds, carriers };
+  return { members, unbound, directiveIds, carriers, tasks, assignments, reports };
 }
 
 // Orca's SQLite datetime('now') strings are UTC, even without a zone suffix.
@@ -312,9 +437,15 @@ function latest(...times) {
   return valid.length ? Math.max(...valid) : null;
 }
 
-function summary(r, { members, count, errors, historyComplete }) {
-  const progress = { total: members.length - 1, done: 0, blocked: 0, pending: 0 };
-  for (const m of members) if (m.report) progress[m.report]++;
+function summary(r, history) {
+  const { members, count, errors, historyComplete, tasks = [] } = history;
+  const progress = { total: 0, done: 0, blocked: 0, pending: 0 };
+  if (historyComplete)
+    for (const task of tasks) {
+      if (task.report === "superseded") continue;
+      progress.total++;
+      progress[task.report]++;
+    }
   return {
     id: r.id,
     title: title(r),
@@ -327,16 +458,51 @@ function summary(r, { members, count, errors, historyComplete }) {
   };
 }
 
-function project(r, history, text, sender) {
-  const { members, messages } = history;
+function rowAlias(history, text, sender) {
   const aliases = new Map([[sender, "you"]]);
-  for (const m of members) {
+  for (const m of history.members) {
     aliases.set(m.address, m.name);
     if (m.handle) aliases.set(m.handle, m.name);
   }
   const names = new Set(aliases.values());
-  const alias = (address) =>
+  return (address) =>
     aliases.get(address) ?? (names.has(address) ? text.address + " " + address : address);
+}
+
+const postBody = (body) => (body.length > 4000 ? body.slice(0, 4000) + "…" : body);
+
+function makePost(row, alias, bodies, history) {
+  return {
+    id: row.id,
+    seq: row.sequence,
+    author: alias(row.from_handle),
+    subject: row.subject.slice(0, 400),
+    body: postBody(bodies.get(row.id) ?? row.body),
+    created: timestamp(row.created_at),
+    deliveries: [
+      { target: alias(row.to_handle), state: row.read === 1 ? "read" : "queued", detail: "" },
+    ],
+    tag: postTag(row, history),
+  };
+}
+
+function presentRows(rows, history, text, sender) {
+  const alias = rowAlias(history, text, sender);
+  const bodies = new Map();
+  const directives = [];
+  for (const row of rows) {
+    if (!history.carriers?.has(row.id)) continue;
+    const relay = directive(row);
+    if (!relay) continue;
+    bodies.set(row.id, relay.body);
+    if (history.carriers.get(row.id)) directives.push(directiveEntry(row, relay));
+  }
+  return { posts: rows.map((row) => makePost(row, alias, bodies, history)), directives };
+}
+
+function project(r, history, text, sender) {
+  const { members, messages } = history;
+  const alias = rowAlias(history, text, sender);
   const edges = new Map();
   const replay = [];
   const directives = [];
@@ -346,15 +512,7 @@ function project(r, history, text, sender) {
       const relay = directive(row);
       if (relay) {
         bodies.set(row.id, relay.body);
-        if (history.carriers.get(row.id))
-          directives.push({
-            id: relay.id,
-            seq: row.sequence,
-            author: "you",
-            target: "coordinator",
-            created: timestamp(row.created_at),
-            summary: relay.summary,
-          });
+        if (history.carriers.get(row.id)) directives.push(directiveEntry(row, relay));
       }
     }
     const author = alias(row.from_handle),
@@ -369,18 +527,7 @@ function project(r, history, text, sender) {
       latest: row.sequence,
     });
   }
-  const postBody = (body) => (body.length > 4000 ? body.slice(0, 4000) + "…" : body);
-  const posts = messages.slice(-40).map((row) => ({
-    id: row.id,
-    seq: row.sequence,
-    author: alias(row.from_handle),
-    subject: row.subject.slice(0, 400),
-    body: postBody(bodies.get(row.id) ?? row.body),
-    created: timestamp(row.created_at),
-    deliveries: [
-      { target: alias(row.to_handle), state: row.read === 1 ? "read" : "queued", detail: "" },
-    ],
-  }));
+  const posts = messages.slice(-40).map((row) => makePost(row, alias, bodies, history));
   return {
     ...summary(r, history),
     members,
@@ -388,6 +535,8 @@ function project(r, history, text, sender) {
     directives,
     replay,
     edges: [...edges.values()],
+    ...taskPage(history),
+    hasMore: history.count > posts.length || messages.length > posts.length,
   };
 }
 
@@ -405,9 +554,13 @@ export function openBoard(locale) {
   // Only complete rosters are cached. Rebuild if the native Run changes or the last
   // observed message no longer overlaps the newest 200 (reset or a large burst).
   const cache = new Map();
-  async function history(r) {
-    const key = JSON.stringify([r.created_at, r.coordinator_handle, r.consumer_generation]);
-    const prior = cache.get(r.id);
+  const olderCache = new Map();
+  const runKey = (r) => JSON.stringify([r.created_at, r.coordinator_handle, r.consumer_generation]);
+  async function history(r, verify = false) {
+    const key = runKey(r);
+    const cached = cache.get(r.id);
+    // Actions must re-read registrations, not rely on a cached positive binding.
+    const prior = verify && !cached?.incomplete ? undefined : cached;
     let messages = [];
     let retryAt;
     let observed;
@@ -448,16 +601,19 @@ export function openBoard(locale) {
           observed = count;
           break;
         }
-        const { members, unbound, directiveIds, carriers } = roster(
+        if (
+          full &&
+          prior &&
+          (prior.key !== key ||
+            !messages.some((m) => m.id === prior.id && m.sequence === prior.sequence))
+        )
+          olderCache.delete(r.id);
+        const { members, unbound, directiveIds, carriers, tasks, assignments, reports } = roster(
           r,
           added,
           full ? undefined : prior,
         );
         const recent = messages.slice(-200);
-        if (carriers.size) {
-          const visible = new Set(recent.map((m) => m.id));
-          for (const id of carriers.keys()) if (!visible.has(id)) carriers.delete(id);
-        }
         const last = messages.at(-1);
         if (last && count >= 200)
           cache.set(r.id, {
@@ -468,6 +624,9 @@ export function openBoard(locale) {
             unbound,
             directiveIds,
             carriers,
+            tasks,
+            assignments,
+            reports,
             lastMail,
             count,
             expires: full ? Date.now() + 60000 : prior.expires,
@@ -475,8 +634,12 @@ export function openBoard(locale) {
         else cache.delete(r.id);
         return {
           messages: recent,
+          allMessages: full ? messages : null,
           carriers,
           members,
+          tasks,
+          assignments,
+          reports,
           lastMail,
           count,
           historyComplete: true,
@@ -501,11 +664,94 @@ export function openBoard(locale) {
     return {
       messages: messages.slice(-200),
       members: roster(r, []).members,
+      carriers: new Map(),
+      tasks: [],
+      assignments: new Set(),
+      reports: new Map(),
       historyComplete: false,
       lastMail,
       count,
       errors: [text.history],
     };
+  }
+  function mergeMessages(...lists) {
+    const map = new Map();
+    for (const list of lists) for (const m of list ?? []) map.set(m.id, m);
+    return [...map.values()].sort((a, b) => a.sequence - b.sequence);
+  }
+  const validBefore = (before) =>
+    typeof before === "number" && Number.isSafeInteger(before) && before > 0;
+  async function older(id, before) {
+    if (!validBefore(before)) throw Error(text.invalid);
+    const r = await run(id);
+    const h = await history(r);
+    const key = runKey(r);
+    const latestId = h.messages.at(-1)?.id ?? null;
+    const saved = olderCache.get(r.id);
+    const cached =
+      saved &&
+      saved.key === key &&
+      saved.latestId === latestId &&
+      Date.now() < saved.expires
+        ? saved
+        : null;
+    if (saved && !cached) olderCache.delete(r.id);
+    let available = h.allMessages ?? (cached ? mergeMessages(cached.messages, h.messages) : h.messages);
+    let full = h.allMessages
+      ? true
+      : cached
+        ? cached.full
+        : h.historyComplete && h.count <= h.messages.length;
+    let windowLimit = cached?.limit ?? 200;
+    let below = available.filter((m) => m.sequence < before);
+    if (!full && below.length < 40) {
+      for (const limit of limits) {
+        if (limit <= windowLimit) continue;
+        let page;
+        try {
+          page = await native("inbox", "--run", r.id, "--limit", String(limit));
+        } catch {
+          break;
+        }
+        if (page.messages.some((m) => m.run_id !== r.id)) throw Error(text.wrongRun);
+        const fetched = mergeMessages(page.messages);
+        available = mergeMessages(available, fetched);
+        full = page.messages.length < limit;
+        windowLimit = limit;
+        below = available.filter((m) => m.sequence < before);
+        if (full || below.length >= 40) break;
+      }
+      olderCache.set(r.id, {
+        key,
+        latestId,
+        messages: available,
+        full,
+        limit: windowLimit,
+        expires: Date.now() + 60000,
+      });
+    } else if (h.allMessages) {
+      olderCache.set(r.id, {
+        key,
+        latestId,
+        messages: available,
+        full,
+        limit: windowLimit,
+        expires: Date.now() + 60000,
+      });
+    }
+    const pageRows = below.slice(-40);
+    return {
+      ...presentRows(pageRows, h, text, sender),
+      hasMore: below.length > 40 || (!full && before > 1),
+    };
+  }
+  async function tasks(id, before) {
+    if (!validBefore(before)) throw Error(text.invalid);
+    const r = await run(id);
+    const h = await history(r);
+    if (!h.historyComplete) return { tasks: [], hasMore: false };
+    const below = (h.tasks ?? []).filter((task) => task.assignedSeq < before);
+    return { tasks: below.slice(-40).map(publicTask), hasMore: below.length > 40 };
   }
   async function list() {
     const runs = new Map(),
@@ -524,6 +770,7 @@ export function openBoard(locale) {
       cursors.add(cursor);
     } while (cursor);
     for (const id of cache.keys()) if (!runs.has(id)) cache.delete(id);
+    for (const id of olderCache.keys()) if (!runs.has(id)) olderCache.delete(id);
     const rows = [];
     const queue = runs.values();
     async function collect() {
@@ -538,46 +785,81 @@ export function openBoard(locale) {
       (a, b) => (b.last ?? -Infinity) - (a.last ?? -Infinity) || a.id.localeCompare(b.id),
     );
   }
+  // A missing handle is different from a duplicate, or from an incomplete listing.
+  function indexByHandle(rows, key) {
+    if (!rows) return null;
+    const index = new Map();
+    for (const row of rows) {
+      const handle = key(row);
+      if (handle) index.set(handle, index.has(handle) ? null : row);
+    }
+    return index;
+  }
+  async function liveSessions() {
+    const [terminals, agents] = await Promise.all([
+      orca(locale, "terminal", "list").catch((error) => ({ error })),
+      orca(locale, "agent", "list").catch((error) => ({ error })),
+    ]);
+    const errors = [terminals, agents].filter(result => result.error).map(result => result.error.message);
+    if (terminals.truncated || agents.truncated) errors.push(text.unknown);
+    return {
+      terminals: indexByHandle(!terminals.truncated && terminals.terminals, t => t.handle),
+      agents: indexByHandle(!agents.truncated && agents.agents, a => a.kind === "terminal" && a.terminalHandle),
+      errors,
+    };
+  }
+
+  function presence(r, m, { terminals, agents }) {
+    const unavailable = status => ({
+      presence: status, binding: null, workspace: null, session: null, agent: null, state: "unknown",
+    });
+    if (!m.handle || !terminals) return unavailable("unknown");
+    const t = terminals.get(m.handle);
+    if (t === undefined || t?.connected === false || t?.orphaned) return unavailable("offline");
+    const a = agents?.get(m.handle);
+    const coordinator = terminals.get(r.coordinator_handle);
+    if (t?.connected !== true || !a?.agent || !t.worktreeId || t.worktreeId !== a.worktreeId ||
+        (coordinator?.worktreeId && coordinator.worktreeId !== t.worktreeId) ||
+        (t.agentIdentity && t.agentIdentity !== a.agent) || (!t.incarnationId && !a.orcaSessionId))
+      return unavailable("unknown");
+    // Compare the selected live instance, not just its reusable display name or Run address.
+    const binding = createHash("sha256").update(JSON.stringify([
+      r.id, runKey(r), m.registrationId, m.name, m.handle, t.worktreeId, t.incarnationId,
+      a.agent, a.orcaSessionId,
+    ])).digest("hex");
+    return {
+      presence: "online", binding, workspace: t.worktreeId, session: a.orcaSessionId ?? null,
+      agent: a.agent, state: a.state || "unknown",
+    };
+  }
+
   async function view(id) {
     const r = await run(id);
-    const [h, terminals, agents] = await Promise.all([
-      history(r),
-      orca(locale, "terminal", "list").catch((error) => ({ terminals: [], error })),
-      orca(locale, "agent", "list").catch((error) => ({ agents: [], error })),
-    ]);
+    const [h, live] = await Promise.all([history(r), liveSessions()]);
     const data = project(r, h, text, sender);
-    for (const result of [terminals, agents])
-      if (result.error) data.errors.push(result.error.message);
-    data.members = data.members.map((m) => {
-      const t = m.handle && terminals.terminals.find((t) => t.handle === m.handle);
-      const a =
-        m.handle &&
-        agents.agents.find((a) => a.kind === "terminal" && a.terminalHandle === m.handle);
-      const workspace = t?.worktreeId || a?.worktreeId;
-      const state = t && !t.connected ? "disconnected" : a?.state || "unknown";
-      return {
-        ...m,
-        ...(!h.historyComplete && { sent: null, received: null }),
-        workspace,
-        session: a?.orcaSessionId,
-        agent: a?.agent ?? null,
-        state,
-      };
-    });
+    data.errors.push(...live.errors);
+    data.members = data.members.map(m => ({
+      ...m,
+      ...(!h.historyComplete && { sent: null, received: null }),
+      ...presence(r, m, live),
+    }));
     data.workspace = data.members[0].workspace;
     return data;
   }
-  async function recipient(id, target) {
+  async function recipient(id, target, binding) {
     const r = await run(id);
-    const { members } = await history(r);
+    const { members } = await history(r, true);
     const m = members.find((m) => m.address === target);
     if (!m) throw Error(text.recipient);
-    return m;
+    const current = presence(r, m, await liveSessions());
+    if (current.presence !== "online") throw Error(text[current.presence]);
+    if (current.binding !== binding) throw Error(text.changed);
+    return { ...m, ...current };
   }
-  async function post(id, target, body) {
+  async function post(id, target, body, binding) {
     if (typeof body !== "string" || !body.trim() || body.length > 4000 || body.includes("\0"))
       throw Error(text.length);
-    const m = await recipient(id, target);
+    const m = await recipient(id, target, binding);
     const { message } = await native(
       "send",
       "--run",
@@ -597,5 +879,5 @@ export function openBoard(locale) {
       throw Error(text.receipt);
     return { messageId: message.id, deliveries: [{ target: m.name, state: "queued", detail: "" }] };
   }
-  return { list, view, post, recipient };
+  return { list, view, post, recipient, older, tasks };
 }

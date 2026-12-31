@@ -1,5 +1,6 @@
 // Optional browser smoke test. Use an existing Playwright and a disposable Chromium profile.
 import { createRequire } from "node:module";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
@@ -7,6 +8,8 @@ import { seed, calls, clean, edit, mail } from "./sandbox.mjs";
 import activate, { deactivate } from "../worker.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
+// Skill operations in the panel must never touch an actual client installation.
+process.env.HOME = process.env.USERPROFILE = realpathSync(process.env.SWARM_FIXTURE_DIR);
 try {
   let request, rejectStorage = false, holdList;
   const preferences = new Map();
@@ -257,6 +260,14 @@ try {
   assert.ok(installed.includes(resolve("skills/agent-swarm").replaceAll("'",
     process.platform === "win32" ? "''" : "'\"'\"'")));
   assert.ok(installed.endsWith(" --skill agent-swarm -g --copy"));
+  const install = page.locator('[data-skill-action="skillInstall"][data-destination="agents"]');
+  await install.click();
+  await page.locator('.skillTarget[data-destination="agents"][data-state="current"]').waitFor();
+  if (process.env.SHOTS)
+    await page.locator("#skillManager").screenshot({ path: resolve(process.env.SHOTS, "skill-manager.png") });
+  assert.equal(readFileSync(resolve(process.env.HOME, ".agents/skills/agent-swarm/SKILL.md"), "utf8"),
+    readFileSync("skills/agent-swarm/SKILL.md", "utf8"));
+  assert.equal(await install.count(), 0);
   await page.locator("#back").click();
   skillSource = local;
   await switchLocale("ja-JP");
@@ -526,7 +537,8 @@ try {
     }
   }
   await page.locator("#tasks .assignment").first().waitFor();
-  assert.equal(await page.locator("#segments i").count(), 2);
+  assert.equal(await page.locator("#tasks .assignment.pending").count(), 2);
+  assert.match(await page.locator("#attention").innerText(), /@review.*等待用户/s);
   assert.match(await page.locator("#summary").innerText(),/0\/2/);
   assert.match(await page.locator("#meta").innerText(), /^3 位成员 · 已读取 4 封邮件/);
   for (const lang of ["zh", "en"]) {
@@ -565,7 +577,7 @@ try {
   const send = page.locator("#send");
   assert.equal(await recipient.inputValue(), "");
   assert.equal(await page.locator("#posts article").count(), 4);
-  assert.match(await page.locator("#count").innerText(), /最近 40 封/);
+  assert.match(await page.locator("#count").innerText(), /已读取 4 封邮件/);
   assert.deepEqual(await page.locator("#posts article").evaluateAll(rows => rows.map(e=>e.dataset.seq)),["1","2","3","4"]);
   await body.fill("@api @all 无收件人");
   assert.equal(await send.isDisabled(), true);
@@ -638,6 +650,9 @@ try {
   await page.locator("#refresh").click();
   await page.locator("#notice").getByText(/加载失败/).waitFor();
   await capture(page, "refresh-error");
+  assert.equal(await recipient.isDisabled(), true);
+  assert.equal(await page.locator("#split").isDisabled(), true);
+  assert.equal(await page.locator("#posts article").count(), 4);
   const autoRefresh = new Promise(resolve => {
     holdView = async () => {
       resolve([await refresh.isDisabled(), await refresh.getAttribute("aria-busy"), await animation()]);
@@ -648,6 +663,10 @@ try {
   assert.deepEqual(await autoRefresh, [false, null, "none"]);
   assert.match(await page.locator("#postStatus").innerText(), /已向 @coordinator 发送/);
   await capture(page, "refresh-recovered");
+  assert.equal(await page.locator("#split").isEnabled(), true);
+  assert.equal(await recipient.isEnabled(), true);
+  assert.equal(await recipient.inputValue(), "");
+  await recipient.selectOption("run:run-1");
   await page.setViewportSize({ width: 340, height: 880 });
   await tab(page,"members");
   await page.locator("#roster .member").nth(1).click();
@@ -825,6 +844,43 @@ try {
   await split.locator('html[lang="en"]').waitFor();
   assert.equal(await split.locator("#recipient").inputValue(), apiAddress);
   assert.equal(await split.locator("#body").inputValue(), "split draft");
+  edit(data => { data.live = { terminals: ["api"] }; });
+  await reload();
+  await split.evaluate(() => refresh());
+  await split.locator("#availability").getByText(/Coordinator unavailable/).waitFor();
+  assert.equal(await page.locator("#split").isDisabled(), true);
+  assert.equal(await split.locator("#recipient").inputValue(), apiAddress);
+  assert.equal(await split.locator("#send").isEnabled(), true);
+  // Playwright retargets option state checks to the select, which is still usable for @api.
+  assert.ok(await split.locator("#recipient option[value='run:run-1']").evaluate(option => option.matches(":disabled")));
+  await tab(page, "members");
+  assert.match(await page.locator("#roster .status").first().innerText(), /Offline/);
+  await page.locator("#roster .member").first().click();
+  assert.equal(await page.locator("#roster .profile button").count(), 0);
+  await capture(page, "offline-members");
+  edit(data => { data.live = { agent: { api: { orcaSessionId: "new-session" } } }; });
+  await split.evaluate(() => refresh());
+  await split.locator("#recipientNotice").waitFor();
+  assert.equal(await split.locator("#recipient").inputValue(), "");
+  assert.equal(await split.locator("#send").isDisabled(), true);
+  assert.equal(await split.locator("#body").inputValue(), "split draft");
+  edit(data => { data.live = { terminals: [] }; });
+  await split.evaluate(() => refresh());
+  await split.locator("#availability").getByText(/All members offline/).waitFor();
+  assert.equal(await split.locator("#posts article").count(), 5);
+  assert.equal(await split.locator("#recipient").isDisabled(), true);
+  await capture(split, "offline-split");
+  edit(data => { data.live = { failure: "terminal list" }; });
+  await reload();
+  await page.locator("#roster .status").first().getByText("Unknown").waitFor();
+  edit(data => { delete data.live; });
+  await reload();
+  await split.evaluate(() => refresh());
+  await split.locator("#availability").waitFor({ state: "hidden" });
+  assert.equal(await split.locator("#recipient").inputValue(), "");
+  assert.equal(await split.locator("#body").inputValue(), "split draft");
+  await split.locator("#recipient").selectOption(apiAddress);
+  await tab(page, "board");
   await capture(split, "split-en-dark");
   await inspectViews(split,"en-wide-dark");
   await verifyIdentity(split,"en");
@@ -901,6 +957,26 @@ try {
   await feed.locator('[data-seq="51"]').waitFor();
   assert.ok(Math.abs((await anchor.boundingBox()).y - before) <= 1);
   assert.equal(await atBottom(), false);
+  await page.locator("#older").click();
+  await feed.locator('[data-seq="1"]').waitFor();
+  assert.ok(Math.abs((await anchor.boundingBox()).y - before) <= 1);
+  assert.equal(await feed.locator("article").count(), 51);
+  assert.equal(await page.locator("#older").isVisible(), false);
+  const filter = page.locator("#mailMember"), tag = page.locator("#mailTag"), mailQuery = page.locator("#mailSearch");
+  await filter.selectOption("api");
+  await tag.selectOption("assignment");
+  assert.equal(await feed.locator("article").getAttribute("data-seq"), "1");
+  await mailQuery.fill("不存在的内容");
+  await feed.getByText(/没有匹配项/).waitFor();
+  await mailQuery.fill("会话接口");
+  await switchLocale("en");
+  assert.equal(await feed.locator("article").getAttribute("data-seq"), "1");
+  assert.equal(await body.inputValue(), "等待确认收件人");
+  await switchLocale("zh");
+  await capture(page, "mail-history");
+  await mailQuery.fill("");
+  await tag.selectOption("");
+  await filter.selectOption("");
   edit(data => {
     data.failAbove = 200;
     for (let seq = 52; seq <= 251; seq++)
@@ -1022,6 +1098,21 @@ try {
   assert.equal(await page.locator("#posts article").count(), 40);
   assert.equal(await relay.count(), 0);
   assert.equal(await page.locator("#graph .relay").count(), 1);
+  await page.locator("#split").click();
+  await page.waitForFunction(() => !document.querySelector("#split").disabled);
+  const launch = calls().findLast(args => args[0] === "browser");
+  const historyPane = await browser.newPage({ viewport: { width: 820, height: 680 } });
+  historyPane.on("pageerror", e => errors.push(e.message));
+  await historyPane.goto(launch[launch.indexOf("--url") + 1]);
+  await tab(historyPane, "board");
+  await historyPane.locator("#mailSearch").fill("山脊");
+  assert.equal(await historyPane.locator("article").count(), 0);
+  await historyPane.locator("#mailSearch").fill("断点续传。");
+  await historyPane.locator("#older").click();
+  await historyPane.locator("#posts .directive").waitFor();
+  assert.equal(await historyPane.locator("#posts .directive p").textContent(), summary);
+  assert.equal(await historyPane.locator("article").getAttribute("data-seq"), "1");
+  await historyPane.close();
   edit(data => {
     for (const row of data.mail["run-4"]) row.body = row.body.replace(marker, "");
   });
@@ -1029,6 +1120,42 @@ try {
   assert.equal(await page.locator("#relays").isVisible(), false);
   assert.equal(await page.locator("#graph .relay").count(), 0);
   assert.equal(await relay.count(), 0);
+  edit(data => data.mail["run-4"].push(
+    {...mail("run-4",43,"term_api","run:run-4","覆盖范围已确认"), subject:"[done] [task:1] api"},
+    mail("run-4",44,"term_original","term_api","联调夜间模式"),
+    {...mail("run-4",45,"term_api","run:run-4","请选择联调环境"), subject:"[blocked] [decision] [task:44] api"},
+    {...mail("run-4",46,"term_review","run:run-4","请批准读取样本"), subject:"[blocked] [approval] [task:3] review"},
+  ));
+  await switchLocale("zh");
+  await reload();
+  await tab(page,"overview");
+  await page.locator("#attention").getByText("待决定").waitFor();
+  assert.match(await page.locator("#attention").innerText(), /待审批.*请批准读取样本/s);
+  assert.match(await page.locator("#summary").innerText(), /1\/3.*受阻 2/);
+  assert.equal(await page.locator("#tasks .assignment").filter({hasText:"@api"}).count(), 2);
+  await capture(page,"task-attention");
+  await page.locator("#attention button").first().click();
+  await page.waitForFunction(() => !document.querySelector("#attention button").disabled);
+  assert.ok(calls().some(args => args[1] === "switch" && args.includes("term_api")));
+  await tab(page,"board");
+  await tag.selectOption("approval");
+  assert.equal(await feed.locator("article").getAttribute("data-seq"), "46");
+  edit(data => {
+    for (let seq = 47; seq <= 87; seq++)
+      data.mail["run-4"].push(mail("run-4",seq,"term_original","term_api","后续任务 " + seq));
+  });
+  await reload();
+  await tab(page,"overview");
+  await page.locator("#olderTasks").click();
+  await page.locator("#tasks .done").getByText("覆盖范围已确认").waitFor();
+  assert.equal(await page.locator("#tasks .assignment").count(), 44);
+  assert.equal(await page.locator("#tasks .assignment.blocked").count(), 1);
+  assert.equal(await page.locator("#attention .decision").count(), 0);
+  assert.equal(await page.locator("#attention .approval").count(), 1);
+  await page.locator("#back").click();
+  await page.locator('[data-run="run-1"]').click();
+  await tab(page,"board");
+  assert.equal(await tag.inputValue(), "");
   assert.deepEqual(errors, []);
   console.log(
     "PASS directives/self-identity/other-installation/dates/archive/restart/restore/storage-errors/filtering/IME/order/focus-return/typography/four-views/replay/progress/scroll-anchor/locale/fallback/split-locale/empty/help/skill-install-copy/list/detail/focus/native-mail/explicit-recipient/escape/failed-switch/stale-response/draft/split",

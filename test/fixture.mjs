@@ -16,6 +16,8 @@ function reject(message) {
 if (opt("--environment") !== "local" || !args.includes("--json")) reject("scope");
 if (args[0] === "orchestration" && !args.includes("--full")) reject("missing full");
 const names = ["original", "api", "review", "other"];
+const live = data.live ?? {};
+if (live.failure === command) reject("runtime_unavailable");
 const routes = {
   "orchestration run-list": () => {
     const i = Number(opt("--cursor")?.split(":")[1] ?? 0);
@@ -52,20 +54,25 @@ const routes = {
     return { message };
   },
   "terminal list": () => ({
-    terminals: names.map((name) => ({
+    truncated: !!live.terminalTruncated,
+    terminals: (live.terminals ?? names).map((name) => ({
       handle: "term_" + name,
       worktreeId: "folder:fixture",
       connected: true,
+      incarnationId: "instance-" + name,
+      ...live.terminal?.[name],
     })),
   }),
   "agent list": () => ({
-    agents: names.map((name, i) => ({
+    truncated: !!live.agentTruncated,
+    agents: (live.agents ?? names).map((name, i) => ({
       kind: "terminal",
       agent: "codex",
       terminalHandle: "term_" + name,
       worktreeId: "folder:fixture",
       state: ["done", "working", "waiting", "blocked"][i],
       orcaSessionId: "session-" + name,
+      ...live.agent?.[name],
     })),
   }),
   "terminal switch": () => ({ focus: { navigated: true } }),
