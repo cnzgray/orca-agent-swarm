@@ -16,7 +16,7 @@ Start where you discussed the plan. By default, your original Orca terminal coor
 
 ## Install the skill
 
-**Upgrading to v0.6.0?** Update the [skill](skills/agent-swarm/SKILL.md) and the plugin separately. For new swarms, your verified terminal now coordinates work directly across workspaces. Existing Runs keep their coordinator and history.
+**Upgrading to v0.7.0?** Review the new `workspace:read` permission for project filtering. Update the [skill](skills/agent-swarm/SKILL.md) separately so new Runs record their project IDs at creation. Assign older Runs manually if their project is unknown.
 
 Open **Help → Install the skill** in the sidebar. Configuration folders and PATH entries are detection hints. The version shown is the skill version. Verify discovery in the client. Codex, Gemini CLI and OMP share the target `~/.agents/skills/agent-swarm`. Claude Code uses `~/.claude/skills/agent-swarm`. OMP normally prefers `~/.omp/agent/skills/agent-swarm` and can disable shared skills. Check `filePath` with `omp skill list --json` in the target project. The sidebar leaves OMP’s native copy alone.
 
@@ -25,7 +25,7 @@ Recheck after upgrading the plugin. Choose install, update, remove or **Update a
 Without the sidebar, use Node.js 22.20 or later to install the published skill across projects for your user account. Select your client if prompted.
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.6.0 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.7.0 --skill agent-swarm -g --copy
 ```
 
 Under **Help → Install the skill**, expand **Install with npx** to see the command or **Ask your AI assistant** to copy a prompt asking your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
@@ -71,10 +71,10 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** [Agent Swarm v0.6.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.6.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
+**Review the source and permissions first.** [Agent Swarm v0.7.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.7.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses `workspace:read` to list projects and follow workspace changes. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.6.0 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.7.0 --json
 ```
 
 If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays. Run `orca plugin list --json`, check the source and version in `result.plugins` and replace `PLUGIN_KEY` below with the matching entry’s full `pluginKey`.
