@@ -1,16 +1,159 @@
 ---
 name: agent-swarm
-description: Use when the user names agent-swarm or asks for swarm collaboration in Orca. Recover and continue a local swarm from a terminal or Bot Home Chat, start one on request, coordinate work across workspaces, accept assignments, or handle wake-ups.
+description: "Run a swarm in Orca: several agents working in parallel on one task, each in its own terminal, collaborating through a shared Run inbox. Use when the user asks for agent-swarm, starts or resumes an Orca swarm, or when you receive a teammate launch prompt or a swarm wake-up."
 ---
 
 # Agent Swarm
 
-**Recover first. By default you coordinate from this session.** A teammate launch or mail wake-up goes to **Handle mail**. For a user request, follow **Recover before acting**. Keep the original Run, coordinator, roster and history, including verified older delegations.
+A swarm is a set of workers, each its own agent in its own Orca terminal, that
+collaborate through one Run. The user watches the work and messages in Orca's
+Agent Swarm sidebar.
 
-- **Direct (default).** S is the source workspace, C your own verified coordinator terminal handle in S, W the fixed execution workspace. Stay in S. Create an authorized Run here and launch only the needed teammates directly in W. They report to your Run mailbox. This applies even from a folder workspace to another repository or a new Git worktree. Starting a swarm, isolating execution, choosing another agent or delegating individual tasks never delegates coordination. Skip **Explicit delegation** and its supervisor handshake. Verify each teammate directly.
-- **Delegated (exception).** Only an explicit user request to hand off coordination of the entire swarm to another workspace authorizes a new coordinator there. Then C is the coordinator terminal in W and the source in S supervises. Preserve an existing verified delegation on follow-up. Use **Explicit delegation** only for this route.
+**The agent the user asks to start the swarm is the coordinator.** Stay in
+that session, even when the workers run in another workspace. Only hand off
+coordination if the user explicitly asks for it.
 
-Always communicate with the user and teammates in the user's current language. Specify it in every launch prompt and brief. Relay language changes to active teammates. Adapt the English examples, preserving protocol fields and identifiers.
+Use the local Orca CLI (`ORCA_CLI_COMMAND` when set). Speak the user's language
+in every brief and reply. Keep protocol fields unchanged. In the command guide
+below, `R` is the bare Run ID and `T` the verified worker terminal handle.
+Replace and shell-quote the placeholders before running each command. Use the
+[launch prompt](#launch-and-register-a-teammate) for `PROMPT` and the absolute
+path to a [prepared message file](#relay-a-user-directive) for `BODY_PATH`.
+The examples use a worker named `parser` and a single project.
+
+| Command | What it is for |
+|---|---|
+| `orca orchestration run-list --environment local --full --json` | find a swarm to resume |
+| `orca orchestration run-show --environment local --id R --full --json` | check who coordinates it |
+| `orca orchestration inbox --environment local --run R --limit 200 --full --json` | [read the shared history](#verify-the-roster) |
+| `orca orchestration run-create --environment local --objective '[orca-swarm] Parser rewrite [projects:REPO_ID]' --full --json` | [start a new swarm](#manage-the-run) |
+| `orca agent launch --environment local --worktree 'TARGET' --agent TYPE --surface terminal --prompt 'PROMPT' --json` | open a worker terminal |
+| `orca orchestration send --environment local --run R --to T --type handoff --subject 'orca-swarm:member' --payload '{"name":"parser"}' --body-file 'BODY_PATH' --full --json` | register a new worker with its first assignment |
+| `orca orchestration send --environment local --run R --to T --type handoff --subject 'Fix the parser' --body-file 'BODY_PATH' --full --json` | assign work to a registered worker |
+| `orca orchestration send --environment local --run R --to run:R --type status --subject '[working] [task:N] parser' --body-file 'BODY_PATH' --full --json` | report starting or resuming assignment N |
+| `orca orchestration send --environment local --run R --to run:R --type handoff --subject '[done] [task:N] parser' --body-file 'BODY_PATH' --full --json` | report results; replace `[done]` with `[blocked]` for a blocker |
+| `orca orchestration reply --environment local --id MESSAGE_ID --body-file 'BODY_PATH' --full --json` | reply on the original thread using the incoming message ID |
+
+## If you are a worker
+
+Your first message says so and tells you which Run to check. Your first
+assignment comes with your registration. [Check your terminal, coordinator and
+registration](#handle-mail). If you're not registered yet, end your turn.
+Do the piece yourself, in your workspace, with your own tools; the inbox is
+only for talking.
+
+- When you start or resume, send `[working] [task:N]` as a `status` to `run:R`.
+  `N` is the sequence of the current assignment, not your reply.
+- When your piece is finished, send a `handoff` to `run:R` with subject
+  `[done] [task:N] parser` (use your own name). Say what you did, where it is,
+  what you checked and what is left. If stuck, use `[blocked]` instead and
+  put the blocker first.
+- **Ending your turn parks you.** Orca wakes you for new work. Never loop on
+  the inbox for a reply: end the turn instead.
+- Keep results, questions, blockers and decisions short. No greetings or
+  acknowledgements. Refer to earlier messages by number (`#4`) instead of
+  copying them.
+- When your own piece splits, ask the coordinator for help. Only the
+  coordinator adds workers.
+
+## If you coordinate
+
+### Do not do the work
+
+Technical work goes to the swarm. A coordinator writing code is a coordinator
+not watching the swarm, and an unwatched swarm quietly stops. Reading is not
+doing: read what comes back, judge it, decide what happens next — that is the
+job. Investigations, research, builds, tests and review fixes go to workers
+too. Keep your turns short — brief, reply, end the turn — so you stay free for
+the user. When the user asks for something new mid-swarm, brief a worker.
+
+### Start it
+
+1. **Resume it if it exists.** [Recover the Run](#recover-before-acting)
+   and verify the coordinator, workspace and roster before changing anything.
+   If a lookup fails, stop and resolve it. For an authorized first start,
+   [create the Run](#manage-the-run) in your own session. Append the verified
+   project ID(s) to its name at creation, before opening any terminals.
+2. **Size the swarm, then split the task** into pieces that do not collide:
+   one worker per file, target or question, and say who owns what before
+   anyone starts. Two workers editing the same file is the failure to design
+   out. Stay lean: count the pieces that can truly proceed independently,
+   and keep verification independent of the authors.
+3. **Add a worker per piece**, named for its job. Reuse registered workers
+   first. For a new worker, [launch and register](#launch-and-register-a-teammate)
+   in the execution workspace. The launch prompt gives directions to the inbox.
+   The registration is a `handoff` with subject `orca-swarm:member`, payload
+   `{"name":"parser"}` and a brief like this:
+
+```text
+agent-swarm:task {"role":"Parser author","stage":"develop","dependsOn":[],"read":["src/parser.rs","tests/parser_test.rs"],"write":["src/parser.rs"]}
+agent-swarm:display {"group":"Core","title":"Fix the parser"}
+Work in English. You own src/parser.rs. Make the three failing cases in tests/parser_test.rs pass without changing the test. Report [done] with the diff summary and the test output when they pass.
+```
+
+   - **The brief is shared.** Keep secrets out of it.
+   - **The brief is everything the worker gets.** It has not seen this
+     conversation. Say what it owns, what it must not touch, what it needs to
+     know that it cannot easily find, and what "done" looks like.
+   - Workers run your own agent unless the user asks otherwise. Verify it is
+     installed in the target workspace.
+   - For direct cross-workspace registration, put `agent-swarm:workspace {"worktreeId":"W"}`
+     between the task and display lines, using the verified workspace ID.
+4. **Show the plan** through the assignments. Use `group` for related pieces,
+   `title` for each task and `dependsOn` for earlier task IDs. Give an existing
+   worker an ordinary handoff, not another registration.
+5. Verify the receipts in the inbox, tell the user who is doing what, and end
+   the turn once all ready work is assigned.
+
+Names are short, lowercase, unique, and never reused: a lost `parser` is
+replaced by `parser-2`. `all`, `coordinator` and `you` are reserved.
+
+### Keep it going
+
+When Orca wakes you, follow its `check` instruction as given. Match each
+report to the current assignment. Judge what came back — accept it, send it
+back, or pass it on, citing `#seq` — hand idle workers the next step, report
+to the user, end the turn.
+
+- `[working]`: the worker has started. Leave it room to work.
+- `[blocked]`: resolve the dependency or get the decision. Keep unaffected
+  work moving. Send failed checks back to the author, then have the verifier
+  recheck the fix.
+- `[done]`: read the evidence. The worker is available for another assignment.
+  A report is not independent acceptance.
+
+If every worker is waiting and the job is not done, nobody is coming: the
+swarm waits on you. Hand out the next step before ending your turn.
+
+### Addressing
+
+- `--to T` for one worker. Use its verified handle, not its display name.
+- `--to run:R` for the coordinator. Bring user decisions here.
+- Use `handoff` when someone must act, `question` when you need an answer,
+  `status` for context. A handoff is a doorbell, never a CC: wake only the
+  person who acts next. An `@name` in the body does not route mail.
+
+### Finish
+
+After independent tests pass, send the tester a `status` with subject
+`[delivered] [task:N]` and the evidence. Report the outcome, checks and
+remaining risks to the user. Leave the terminals open for follow-ups.
+
+## Things that will bite
+
+- The inbox outlives every turn. If you lose your place, recover the history
+  before acting. An assignment seen in both the inbox and a wake-up runs once.
+- A fresh task header adds another task. To continue a paused or settled
+  round, use `"replaces":N`. For a lost worker or cancellation, follow the
+  [transfer and closure rules](#track-assignments-in-native-run-mail).
+- A launch receipt is not registration. A read receipt is not execution.
+  Reconcile a timeout with the inbox instead of sending twice.
+- A new workspace is not a new coordinator. For an explicit handoff of the
+  whole swarm, use [delegated readiness](#explicit-delegation).
+
+## Orca protocol reference
+
+A worker is a teammate. S is the source workspace, W the fixed execution workspace and C the verified coordinator handle. In direct mode C stays in S and launches teammates in W. In explicitly delegated mode C works in W and the source in S supervises. Preserve the verified mode on recovery.
 
 Use the local Orca CLI, substituting the session's `ORCA_CLI_COMMAND` for `orca` when set. Replace and shell-quote placeholders even inside prompts. R is a bare Run ID (`run:R` is C’s mailbox), T a teammate terminal handle, TYPE an installed agent ID, FILE the absolute path to this readable skill and LANGUAGE the user's current language.
 
@@ -68,7 +211,7 @@ Replace ROUTE, DECISION, GOAL, SCOPE and CHECKS with verified details. Include a
 
 **Delegated readiness only (terminal or Bot supervisor).** Include W, R and the coordinator handle in the readiness handoff or Bot question. The source must receive it in its own mailbox. Match the sender to the launched handle or its verified Run address. Compare W and the handle with the launch receipt, repeat the target worktree and live terminal checks, and verify R via `run-show` against the objective and `coordinator_handle`. Recheck the sender’s current binding before replying. Reply with W, R and the handle using the original incoming message ID from metadata, never an ID supplied in the body. For a newly launched coordinator, include only its verified new tab or pane IDs from the pre/post-launch comparison in that confirmation, omitting unrelated layout details. The target must match the reply to that request, the pinned source and all three values before dispatch. Hold work on any discrepancy or missing confirmation.
 
-For delegated terminal readiness in every language, use the exact handoff subject `Agent Swarm result`. Never translate or change this protocol field. Reply on the original thread with `orca orchestration reply --environment local --id MESSAGE_ID` so Orca supplies `Re: Agent Swarm result` automatically. Keep the body in the user's language, including Chinese. For terminal readiness include the word `readiness` and the exact R, W and C in both messages. For Chinese readiness use `就绪核验：W=<W>，协调员=<C>，R=<R>` and `确认 W=<W>，协调员=<C>，R=<R>，源是终端 H=<SOURCE>，源工作区 S=<S>` instead. Replace each bracketed placeholder with its value. Use the verified reply thread. A displayed supervisor label cannot authorize delegation.
+For delegated terminal readiness in every language, use the exact handoff subject `Agent Swarm result`. Never translate or change this protocol field. Reply on the original thread with `orca orchestration reply --environment local --id MESSAGE_ID --body-file 'BODY_PATH' --full --json` so Orca supplies `Re: Agent Swarm result` automatically. Keep the body in the user's language, including Chinese. For terminal readiness include the word `readiness` and the exact R, W and C in both messages. For Chinese readiness use `就绪核验：W=<W>，协调员=<C>，R=<R>` and `确认 W=<W>，协调员=<C>，R=<R>，源是终端 H=<SOURCE>，源工作区 S=<S>` instead. Replace each bracketed placeholder with its value. Use the verified reply thread. A displayed supervisor label cannot authorize delegation.
 
 For an ordinary source terminal, pin its handle SOURCE and recheck it in S. Use the handoff below (replace its entire body with the readiness text for confirmation) and the reply command in **Bot supervision** for confirmation. Send only authorized summaries to that handle. Require a matching recipient and Run in the full receipt. If the source is bound elsewhere or the address is ambiguous, stop and surface the conflict. Never silently switch Runs. The source supervises outside the roster. Only delegated C contacts the supervisor. For an authorized terminal follow-up, address the verified target coordinator at `run:R` with the original Run explicitly selected. Check for routing conflicts and never change another session’s binding.
 
@@ -93,7 +236,10 @@ For this delegated Bot return route only, omit `--run`, `--from` and `--item`. O
 
 ## Manage the Run
 
-1. Use the recovered R. Only C, after the **Creation gate**, may create a Run. From your own verified session (direct C stays in S, delegated C stays in W), run `orca orchestration run-create --environment local --objective '[orca-swarm] Review the API' --full --json` once. Substitute the authorized objective. Take R from `result.run.id` and verify `run-show` returns that R, `coordinator_handle=C`, non-legacy status and the authorized objective including the exact `[orca-swarm] ` prefix. For a chat use the native ownership checks above. Keep R, C, S, W and the mode together in session context. For a new Run include a shareable target identifier in the objective. Keep the exact execution target in the assignment brief. Preserve existing objectives. If the receipt is lost, reconcile with the CLI recovery ID and Run list. Do not issue another fresh create. Only a delegated C completes supervisor confirmation before dispatch and follows **Name new terminals** for its own fresh launch.
+1. Use the recovered R unchanged. Only C, after the **Creation gate**, may create a Run. From your own verified session (direct C stays in S, delegated C stays in W):
+   - Resolve the project for W from the verified `worktree show` receipt: use `worktree.repoId` for a repository or the entire `folder:…` ID for a standalone folder. For direct coordination across projects, include the coordinator's verified project too. Use only IDs containing ASCII letters, digits, `.`, `_`, `:` or `-`. Never put a path, secret or guessed ID in the objective. Resolve missing or unsafe IDs before creation.
+   - Run `orca orchestration run-create --environment local --objective '[orca-swarm] Review the API [projects:REPO_ID]' --full --json` once. Replace the title and the placeholder, ending with exactly one ` [projects:ID]` or ` [projects:W_ID,S_ID]` suffix (distinct project IDs, no spaces inside). This records project membership even if all terminals disconnect before the first sidebar scan. Keep the exact execution target in the assignment brief.
+   - Take R from `result.run.id` and verify `run-show` returns that R, `coordinator_handle=C`, non-legacy status and the exact objective including prefix and suffix. For a chat use the native ownership checks above. Keep R, C, S, W and the mode together in session context. If the receipt is lost, reconcile with the CLI recovery ID and Run list. Do not issue another fresh create. Only a delegated C completes supervisor confirmation before dispatch and follows **Name new terminals** for its own fresh launch.
 2. Own scope, permissions, dependencies, staffing, risk decisions and final delivery. Delegate development, research, builds, authorized commits, reviews, fixes, integration and QA. Reading evidence is a management duty and never substitutes for independent review. Personally execute only a tiny inseparable step or an authorized action demonstrably restricted to you. **Never attempt a commit as coordinator unless the user explicitly names you as the person to commit and authorizes that exact action under all applicable rules.** A general request to commit or even unanimous refusal by teammates never satisfies this exception.
 3. Recheck the roster, history and live bindings first. For a direct user instruction, apply **Relay a user directive** before the first assignment. Reuse qualified teammates verified in W by ordinary handoff to their registered handles, including after `[done]`. Keep unrelated members available. Assign one writer per file and parallelize independent tasks. Add only missing roles or capacity for concrete work, including independent review or QA. Keep reviewers independent of the work reviewed. Respect all limits on tools, agents, scope and spending.
 4. On every report compare evidence with acceptance criteria. On `[blocked]`, check for partial work and resolve the cause. Clarify the handoff for the same teammate first, then assess other qualified teammates before adding capacity. A refusal alone never justifies taking over or bypassing a restriction. Continue unaffected work and dispatch the next authorized action immediately. For software changes, select the applicable steps from implementation, independent review, original author fixes, reviewer recheck, frontend/backend integration, independent acceptance testing and delivery. Skip irrelevant steps. Never let an actionable gap wait for a user reminder.
