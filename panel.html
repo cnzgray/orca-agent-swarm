@@ -3955,9 +3955,8 @@
         }
       }
     };
-    async function tabRun() {
+    function runFromDocument(doc) {
       try {
-        const doc = await window.orca.document.get();
         if (doc?.content?.kind !== "text") return "";
         const value = JSON.parse(doc.content.text);
         return typeof value?.run === "string" && /^run[_-][\w-]{1,240}$/.test(value.run) ? value.run : "";
@@ -3965,13 +3964,28 @@
         return "";
       }
     }
+    async function tabRun() {
+      try {
+        return runFromDocument(await window.orca.document.get());
+      } catch {
+        return "";
+      }
+    }
+    function documentProbe() {
+      if (typeof window.orca?.document?.get !== "function") return Promise.resolve(null);
+      return Promise.race([
+        window.orca.document.get().catch(() => null),
+        new Promise(resolve => setTimeout(() => resolve(null), 500)),
+      ]);
+    }
     (async () => {
+      let surface = null, initialDoc = null;
       if (window.orca?.plugin) {
-        try {
-          editor = (await rpc("surface")) === "editor";
-        } catch {
-          editor = false;
-        }
+        [surface, initialDoc] = await Promise.all([
+          rpc("surface").catch(() => null),
+          documentProbe(),
+        ]);
+        editor = surface === "editor" || !!initialDoc;
       }
       if (editor) {
         document.body.className = "editor";
@@ -3988,7 +4002,7 @@
         guard(() => syncLocale(true));
       } else applyLocale(hostLocale());
       if (editor) {
-        id = await tabRun();
+        id = initialDoc ? runFromDocument(initialDoc) : await tabRun();
         if (!id) {
           heading();
           $("home").hidden = $("detail").hidden = true;
