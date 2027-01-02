@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-swarm",
   "name": "Agent Swarm",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "description": "Start a team in your existing Orca conversation with the companion skill. Reuse teammates across tasks, track blockers and message agents directly from the sidebar.",
   "license": "MIT",
   "icon": "assets/icon.png",

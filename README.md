@@ -16,7 +16,7 @@ Start where you discussed the plan. By default, your original Orca terminal coor
 
 ## Install the skill
 
-**Upgrading to v0.8.2?** The expand button now opens a full tab in the main window instead of starting a local split service. First use creates a self-ignored `.agent-swarm/` placeholder folder in the coordinator workspace. No permissions were added, and the [skill](skills/agent-swarm/SKILL.md) does not need reinstalling for this release. The sidebar connection error in 0.8.0 and full-tab initialization in 0.8.1 are fixed.
+**Upgrading to v0.9.0?** Orca automatically retires settled Runs roughly 24 hours after their last activity, deleting their native Run, mail and tasks. The plugin now saves compressed history snapshots of active swarms in plugin-private storage, so they remain visible, searchable and archivable in read-only form after native cleanup. No permissions were added. The [skill](skills/agent-swarm/SKILL.md) content is unchanged, but its version marker follows the plugin, so the sidebar may offer an update; accept it when shown.
 
 Open **Help → Install the skill** in the sidebar. Configuration folders and PATH entries are detection hints. The version shown is the skill version. Verify discovery in the client. Codex, Gemini CLI and OMP share the target `~/.agents/skills/agent-swarm`. Claude Code uses `~/.claude/skills/agent-swarm`. OMP normally prefers `~/.omp/agent/skills/agent-swarm` and can disable shared skills. Check `filePath` with `omp skill list --json` in the target project. The sidebar leaves OMP’s native copy alone.
 
@@ -25,7 +25,7 @@ Recheck after upgrading the plugin. Choose install, update, remove or **Update a
 Without the sidebar, use Node.js 22.20 or later to install the published skill across projects for your user account. Select your client if prompted.
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.8.2 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.9.0 --skill agent-swarm -g --copy
 ```
 
 Under **Help → Install the skill**, expand **Install with npx** to see the command or **Ask your AI assistant** to copy a prompt asking your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
@@ -71,10 +71,10 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** [Agent Swarm v0.8.2](https://github.com/cnzgray/orca-agent-swarm/tree/v0.8.2) runs a `trusted-worker` with access to your account’s files and network resources. It uses `workspace:read` to list projects and follow workspace changes. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a full tab.
+**Review the source and permissions first.** [Agent Swarm v0.9.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.9.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses `workspace:read` to list projects and follow workspace changes. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a full tab.
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.8.2 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.9.0 --json
 ```
 
 If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays. Run `orca plugin list --json`, check the source and version in `result.plugins` and replace `PLUGIN_KEY` below with the matching entry’s full `pluginKey`.
@@ -99,7 +99,7 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 
 **Read the timestamps.** Both lists show local times for creation (calendar) and last update (clock), even when they match. Hover over either time for seconds and the time zone. **Newest first** sorts by the Run’s original creation time. **Recent activity** sorts by the latest valid timestamp across Run creation, Run updates and all messages the sidebar can read. With no messages or later Run updates, the update time matches creation. If no valid timestamp is available, the update time is unknown. Unknown times sort last.
 
-**Archive or restore a swarm.** In the sidebar, select **Archive** on the right of a row to hide that swarm from the default **Current** list. Choose **Archived** below the search box to open its details or select **Restore** on the right to return it to **Current**. Switching lists preserves your search and sort order. Archiving is manual and only changes this plugin’s list. It leaves the Run, native mail and terminals intact. The skill can still reuse the same Run without restoring it first.
+**Archive or restore a swarm.** In the sidebar, select **Archive** on the right of a row to hide that swarm from the default **Current** list. Choose **Archived** below the search box to open its details or select **Restore** on the right to return it to **Current**. Switching lists preserves your search and sort order. Archiving is manual and only changes this plugin’s list. It leaves the Run, native mail and terminals intact; if Orca later retires the native Run under its retention policy, the plugin’s local history snapshot remains readable. The skill can still reuse the same Run without restoring it first.
 
 **Handle alerts.** Click Swarm in the Orca status bar and expand **All pending** on the home screen. This includes archived swarms. Disconnections, blockers, decisions, approval requests and waiting terminals count toward the total. Unknown states appear separately. A waiting terminal may give no reason. Open a question to inspect and reply, or go to the session to investigate. Handle permissions only in the native session. The running worker scans every 30 seconds and on list refresh. The first scan is silent. New items generate a grouped notification. Check the sidebar directly if deduplication records cannot be stored reliably.
 
@@ -162,6 +162,7 @@ The coordinator puts the summary in the first necessary handoff, including an in
 
 - The worker passes outgoing message bodies and workspace paths as CLI arguments. Local process inspection or diagnostics may expose them. Redact logs before sharing.
 - Archiving uses `storage:own` to keep preferences in the plugin’s private local storage across restarts. Each archived Run uses one key containing its ID with the value `true`. Restoring the Run removes that key. Orca 1.4.327 allows 1,024 keys per plugin. Per-Run layouts (names and coordinates) and alert deduplication digests also use private storage.
+- Orca’s hourly maintenance retires settled Runs 24 hours after their last activity, deleting the native Run, mail and tasks. The plugin automatically stores a compressed read-only snapshot of each swarm Run’s metadata and mail in plugin-private storage so history survives native cleanup. Snapshots capture up to the native 12,800-message read limit and share a 4 MB archive budget; the oldest snapshots are evicted when full. Local snapshots include Run titles, terminal addresses and mail bodies/subjects, are never uploaded, and still support the plugin’s Archive and Restore controls. Live native Runs remain preferred; local history is read-only and cannot send mail, focus terminals, open a full tab or enable background checks.
 - Orca stores Run mail. The sidebar reads marked, non-legacy Runs whose objectives start with `[orca-swarm] ` including the trailing space. This prefix and the registration subject `orca-swarm:member` are internal protocol fields preserved for existing swarms. Invoke the skill as `agent-swarm`. A Run view can include mail from all its mailboxes. Direct delivery gives no privacy guarantee within the Run. Keep secrets out of briefs and messages.
 - Panel messages use `plugin:PLUGIN_KEY` as their sender. A sender label alone cannot authenticate a person or authorize a new action. Only manually sent mail from the current plugin installation shows **You** as the sender. Messages from other installations and older sender addresses show the original address.
 - To rebuild the roster, the worker reads up to 200, 800, 3,200 or 12,800 messages as needed. The first valid registration binds a name to a terminal within a Run. If the roster is incomplete, contact only the verified coordinator until the history can be checked.
