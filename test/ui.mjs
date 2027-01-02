@@ -30,9 +30,11 @@ try {
     });
   }
   startWorker();
+  edit(data => { data.paths = { "folder:fixture": process.env.SWARM_FIXTURE_DIR }; });
   const page = await browser.newPage({ viewport: { width: 340, height: 880 } });
   page.setDefaultTimeout(5000);
-  const errors = [];
+  const errors = [], editorPages = [];
+  let editorFail = false;
   page.on("pageerror", (e) => errors.push(e.message));
   async function capture(target, name) {
     const { width } = target.viewportSize();
@@ -125,6 +127,28 @@ try {
     };
   });
   const panelUrl = pathToFileURL(resolve("panel.html")).href;
+  async function openEditor(run) {
+    const target = await browser.newPage({ viewport: { width: 980, height: 740 } });
+    target.on("pageerror", (e) => errors.push(e.message));
+    await target.exposeFunction("editorBridge", async (params) => {
+      if (editorFail && params.action === "view") throw Error("加载失败");
+      return request(params);
+    });
+    await target.addInitScript(({ run }) => {
+      window.orca = {
+        locale: "zh-Hans",
+        document: { get: async () => ({ version: 1, readOnly: false,
+          content: { kind: "text", text: JSON.stringify({ run }) } }) },
+        plugin: { request: (_, params) => window.editorBridge(params) },
+        on: (event, fn) => { window[event] = fn; },
+        host: { call: async () => ({ status: "saved" }) },
+      };
+    }, { run });
+    await target.goto(panelUrl);
+    await target.locator("#title").waitFor();
+    editorPages.push(target);
+    return target;
+  }
   for (const [locale, expected] of [["zh-TW", "zh-CN"], ["fr-FR", "en"]]) {
     const fallback = await browser.newPage({locale});
     fallback.on("pageerror", e => errors.push(e.message));
@@ -138,6 +162,14 @@ try {
       window.orca.locale = value;
       return window.theme();
     }, locale);
+    for (const target of editorPages) {
+      if (target.isClosed()) continue;
+      await target.evaluate(value => {
+        window.orca.locale = value;
+        return window.theme();
+      }, locale);
+      await target.waitForFunction(() => loading === -1);
+    }
     await page.waitForFunction(() => loading === -1);
   }
   await page.goto(panelUrl);
@@ -744,7 +776,7 @@ try {
   await page.locator("#notice").getByText(/加载失败/).waitFor();
   await capture(page, "refresh-error");
   assert.equal(await page.locator("#recipient").isDisabled(), true);
-  assert.equal(await page.locator("#split").isDisabled(), true);
+  assert.equal(await page.locator("#expand").isDisabled(), true);
   assert.equal(await page.locator("#posts article").count(), 4);
   const autoRefresh = new Promise(resolve => {
     holdView = async () => {
@@ -756,7 +788,7 @@ try {
   assert.deepEqual(await autoRefresh, [false, null, "none"]);
   assert.match(await page.locator("#postStatus").innerText(), /已向 @coordinator 发送/);
   await capture(page, "refresh-recovered");
-  assert.equal(await page.locator("#split").isEnabled(), true);
+  assert.equal(await page.locator("#expand").isEnabled(), true);
   assert.equal(await recipient.isEnabled(), true);
   assert.equal(await recipient.inputValue(), "");
   await recipient.selectOption("run:run-1");
@@ -885,8 +917,8 @@ try {
   await recipient.waitFor();
   assert.equal(await recipient.inputValue(), "");
   assert.equal(await page.locator("article").getByText("第二组独立邮件").count(), 0);
-  async function setTheme(mode) {
-    await page.evaluate((mode) => {
+  async function setTheme(mode, target = page) {
+    await target.evaluate((mode) => {
       const root = document.documentElement;
       root.className = mode;
       root.style.setProperty('--orca-font-sans', mode === 'light' ? 'Arial, sans-serif' : 'system-ui, sans-serif');
@@ -909,13 +941,13 @@ try {
   }
   await setTheme('light');
   await checkTheme(page, 'light');
-  await page.locator("#split").click();
-  await page.waitForFunction(() => !document.querySelector("#split").hasAttribute("aria-busy"));
-  const args = calls().find((a) => a[0] === "browser");
-  assert.ok(args.includes("right") && args.includes("folder:fixture"));
-  const split = await browser.newPage({ viewport: { width: 980, height: 740 } });
-  split.on("pageerror", (e) => errors.push(e.message));
-  await split.goto(args[args.indexOf("--url") + 1]);
+  await page.locator("#expand").click();
+  await page.waitForFunction(() => !document.querySelector("#expand").hasAttribute("aria-busy"));
+  const launch = calls().findLast((a) => a[0] === "file" && a[1] === "open");
+  assert.equal(launch[2], ".agent-swarm/run-1.swarm");
+  assert.ok(launch.includes("folder:fixture") && launch.includes("--focus"));
+  const split = await openEditor("run-1");
+  await setTheme("light", split);
   await inspectViews(split,"zh-wide-light");
   await verifyIdentity(split,"zh");
   await split.locator("#graph g").first().waitFor();
@@ -924,8 +956,7 @@ try {
   await capture(split, "split-light");
   await setTheme("dark");
   await checkTheme(page, "dark");
-  await split.locator("#refresh").click();
-  await split.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "dark");
+  await setTheme("dark", split);
   await checkTheme(split, "dark");
   await capture(split, "split-dark");
   await inspectViews(split,"zh-wide-dark");
@@ -933,7 +964,6 @@ try {
   await split.locator("#recipient").selectOption(apiAddress);
   await split.locator("#body").fill("split draft");
   await switchLocale("en-GB");
-  await split.locator("#refresh").click();
   await split.locator('html[lang="en"]').waitFor();
   assert.equal(await split.locator("#recipient").inputValue(), apiAddress);
   assert.equal(await split.locator("#body").inputValue(), "split draft");
@@ -941,7 +971,7 @@ try {
   await reload();
   await split.evaluate(() => refresh());
   await split.locator("#availability").getByText(/Coordinator unavailable/).waitFor();
-  assert.equal(await page.locator("#split").isDisabled(), true);
+  assert.equal(await page.locator("#expand").isDisabled(), true);
   assert.equal(await split.locator("#recipient").inputValue(), apiAddress);
   assert.equal(await split.locator("#send").isEnabled(), true);
   // Playwright retargets option state checks to the select, which is still usable for @api.
@@ -979,21 +1009,21 @@ try {
   await verifyIdentity(split,"en");
   await capture(split, "identity-split-en");
   await setTheme("light");
-  await split.locator("#refresh").click();
-  await split.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "light");
+  await setTheme("light", split);
   await inspectViews(split,"en-wide-light");
   await tab(split,"board");
-  await split.route("**/board", route => route.abort(), { times: 1 });
+  editorFail = true;
   await split.locator("#refresh").click();
   await split.getByText(/Connection lost/).waitFor();
+  editorFail = false;
   await capture(split, "split-en-error");
   await switchLocale("zh-Hans");
-  await split.locator("#refresh").click();
   await split.locator('html[lang="zh-CN"]').waitFor();
   await split.locator("#recipient").selectOption("");
-  await split.route("**/board", route => route.abort(), { times: 1 });
+  editorFail = true;
   await split.locator("#refresh").click();
   await split.getByText(/连接中断/).waitFor();
+  editorFail = false;
   await split.locator("#notice").waitFor({ state: "hidden", timeout: 8000 });
   assert.equal(await split.locator(".feed article").count(), 5);
   assert.equal(await split.locator("#recipient").inputValue(), "");
@@ -1196,12 +1226,9 @@ try {
   assert.equal(await page.locator("#posts article").count(), 40);
   assert.equal(await relay.count(), 0);
   assert.equal(await page.locator("#graph .relay").count(), 1);
-  await page.locator("#split").click();
-  await page.waitForFunction(() => !document.querySelector("#split").disabled);
-  const launch = calls().findLast(args => args[0] === "browser");
-  const historyPane = await browser.newPage({ viewport: { width: 820, height: 680 } });
-  historyPane.on("pageerror", e => errors.push(e.message));
-  await historyPane.goto(launch[launch.indexOf("--url") + 1]);
+  await page.locator("#expand").click();
+  await page.waitForFunction(() => !document.querySelector("#expand").hasAttribute("aria-busy"));
+  const historyPane = await openEditor("run-4");
   await tab(historyPane, "board");
   await historyPane.locator("#mailSearch").fill("山脊");
   assert.equal(await historyPane.locator("article").count(), 0);
@@ -1258,7 +1285,7 @@ try {
   assert.equal(await tag.inputValue(), "");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS directives/self-identity/other-installation/dates/archive/restart/restore/storage-errors/filtering/IME/order/focus-return/typography/four-views/replay/progress/scroll-anchor/locale/fallback/split-locale/empty/help/skill-install-copy/list/detail/focus/native-mail/explicit-recipient/escape/failed-switch/stale-response/draft/split",
+    "PASS directives/self-identity/other-installation/dates/archive/restart/restore/storage-errors/filtering/IME/order/focus-return/typography/four-views/replay/progress/scroll-anchor/locale/fallback/full-tab-locale/empty/help/skill-install-copy/list/detail/focus/native-mail/explicit-recipient/escape/failed-switch/stale-response/draft/full-tab",
   );
 } finally {
   await browser.close();

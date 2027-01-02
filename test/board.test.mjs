@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { seed, edit, mail, clean, calls } from "./sandbox.mjs";
 import { openBoard, language } from "../board.mjs";
-import activate, { alertRow, deactivate, serve } from "../worker.mjs";
+import activate, { alertRow, deactivate } from "../worker.mjs";
 
 after(clean);
 
@@ -367,18 +367,6 @@ test("归档按真实 Run 保存，重启与并发恢复不改原生数据，分
   deactivate();
   request = start();
   assert.deepEqual(await flags(), { ...initial, [first]: true, [second]: true });
-  const map = await serve(first, request);
-  t.after(() => map.server.close());
-  const { origin, hash } = new URL(map.url);
-  for (const archived of [false, true]) {
-    const response = await fetch(origin + "/board", {
-      method: "POST",
-      headers: { origin, authorization: "Bearer " + hash.slice(1) },
-      body: JSON.stringify({ action: "archive", id: second, archived }),
-    });
-    assert.equal(response.status, 400);
-    assert.match(await response.text(), /unavailable/);
-  }
   assert.deepEqual(await archive(first, false), { id: first, archived: false });
   assert.deepEqual(await flags(), { ...initial, [second]: true });
   await archive(second, false);
@@ -513,7 +501,7 @@ test("主控离线不妨碍已核实成员，查询失败或登记变化不向�
   const sent = await act("post", api);
   assert.equal(sent.deliveries[0].target, "api");
   const start = calls().length;
-  await assert.rejects(act("split", lead), /offline/);
+  await assert.rejects(act("expand", lead), /offline/);
   await assert.rejects(act("post", lead), /offline/);
   await assert.rejects(act("focus", lead), /offline/);
   for (const live of [
@@ -533,7 +521,7 @@ test("主控离线不妨碍已核实成员，查询失败或登记变化不向�
   setLive({ terminal: { other: { connected: false } } });
   await assert.rejects(act("focus", api), /offline/);
   setLive({ terminal: { original: { incarnationId: "new" } } });
-  await assert.rejects(act("split", lead), /changed/);
+  await assert.rejects(act("expand", lead), /changed/);
   setLive({ agent: { other: { orcaSessionId: "replacement" } } });
   await assert.rejects(act("focus", api), /changed/);
   await assert.rejects(act("post", api), /changed/);
@@ -541,7 +529,8 @@ test("主控离线不妨碍已核实成员，查询失败或登记变化不向�
   await assert.rejects(act("post", { ...api, binding: undefined }), /changed/);
   edit(data => { data.mail[id][0].id = "other-registration"; });
   await assert.rejects(act("post", api), /changed/);
-  assert.deepEqual(calls().slice(start).filter(args => ["send", "switch", "tab"].includes(args[1])), []);
+  assert.deepEqual(calls().slice(start).filter(args =>
+    ["send", "switch", "open"].includes(args[1])), []);
   const refreshed = await view();
   assert.equal((await act("post", refreshed.members[1])).deliveries[0].target, "api");
 });
@@ -701,7 +690,7 @@ test("达到读取上限时拒绝按片段登记，避免每次刷新反复扩�
   assert.equal((await b.view(id)).errors.length, 0);
 });
 
-test("Worker 定位和分屏锁定 Run，拒绝无令牌、未登记地址和公开帖", async (t) => {
+test("Worker 定位锁定 Run，拒绝未登记地址和离线成员", async (t) => {
   const id = seed(5);
   let request;
   activate({ panels: { handle: (_, fn) => (request = fn) } });
@@ -710,31 +699,9 @@ test("Worker 定位和分屏锁定 Run，拒绝无令牌、未登记地址和公
     request({ action: "focus", id, target: "term_api", locale: "zh" }),
     /收件人/,
   );
-  const [lead, member] = (await request({ action: "view", id })).members;
+  const [, member] = (await request({ action: "view", id })).members;
   assert.equal(await request({ action: "focus", id, target: "term_other", binding: member.binding }), true);
   assert.ok(calls().at(-1).includes("term_other"));
-  const map = await serve(id, request);
-  t.after(() => map.server.close());
-  const { origin, hash } = new URL(map.url);
-  const call = (action, target, token = hash.slice(1)) =>
-    fetch(origin + "/board", {
-      method: "POST",
-      headers: { origin, authorization: "Bearer " + token },
-      body: JSON.stringify({ action, id: "run-1", target, body: "@api 用户意见", binding: lead.binding }),
-    });
-  assert.equal((await call("view", null, "bad")).status, 403);
-  assert.equal((await call("list")).status, 400);
-  assert.equal((await call("skillSource")).status, 400);
-  assert.equal((await (await call("view")).json()).id, id);
-  assert.equal((await call("post")).status, 400);
-  assert.equal((await call("post", "term_api")).status, 400);
-  const receipt = await (await call("post", "run:" + id)).json();
-  assert.equal(receipt.deliveries[0].state, "queued");
-  assert.ok(
-    calls()
-      .at(-1)
-      .includes("run:" + id),
-  );
   edit((data) => (data.refuse = true));
   t.after(() => edit((data) => (data.refuse = false)));
   await assert.rejects(
@@ -791,44 +758,49 @@ test("中文变体使用简中，其余语言回退英文，错误和原文按�
   }
 });
 
-test("已打开的右分屏同步侧栏语言，忽略 HTTP 传入的语言，错误头与正文一致", async (t) => {
+test("全屏标签页写入占位文件并在当前工作区打开编辑器", async (t) => {
   const id = seed(8);
+  const root = mkdtempSync(join(tmpdir(), "swarm-tab-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  edit(d => { d.paths = { ...d.paths, "folder:fixture": root }; });
+  t.after(() => edit(d => { delete d.paths; }));
   let request;
   activate({ panels: { handle: (_, fn) => (request = fn) } });
   t.after(deactivate);
   const { binding } = (await request({ action: "view", id })).members[0];
-  await request({ action: "split", id, binding, locale: "zh-Hant", theme: { mode: "dark" } });
-  const args = calls().at(-1);
-  const { origin, hash } = new URL(args[args.indexOf("--url") + 1]);
-  const http = (payload) =>
-    fetch(origin + "/board", {
-      method: "POST",
-      headers: { origin, authorization: "Bearer " + hash.slice(1) },
-      body: typeof payload === "string" ? payload : JSON.stringify(payload),
-    });
-  for (const [tag, locale] of [
-    [null, "zh-CN"],
-    ["de", "en"],
-    ["zh", "zh-CN"],
-  ]) {
-    if (tag) await request({ action: "locale", locale: tag });
-    const inverse = locale === "en" ? "zh" : "en";
-    const result = await http({ action: "view", locale: inverse });
-    assert.equal(result.headers.get("content-language"), locale);
-    const view = await result.json();
-    assert.equal(view.locale, locale);
-    assert.equal(view.theme.mode, "dark");
-    assert.equal(view.title, "第二组");
-    const invalid = await http({ action: "post", body: "hello", locale: inverse });
-    assert.equal(invalid.status, 400);
-    assert.equal(invalid.headers.get("content-language"), locale);
-    assert.match(await invalid.text(), locale === "en" ? /recipient/ : /收件人/);
-    assert.match(await (await http("{")).text(), locale === "en" ? /Invalid request/ : /请求无效/);
-    assert.match(
-      await (await http({ action: "locale", locale: inverse })).text(),
-      locale === "en" ? /unavailable/ : /不可用/,
-    );
-  }
+  const before = calls().length;
+  assert.equal(await request({ action: "expand", id, binding, locale: "en" }), true);
+  const dir = join(root, ".agent-swarm");
+  assert.equal(readFileSync(join(dir, ".gitignore"), "utf8"), "*\n");
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, id + ".swarm"), "utf8")), { run: id });
+  const after = calls().slice(before).filter(a => ["worktree", "file"].includes(a[0]));
+  assert.deepEqual(after.map(a => [a[0], a[1]]), [["worktree", "show"], ["file", "open"]]);
+  const open = after[1];
+  assert.equal(open[2], ".agent-swarm/" + id + ".swarm");
+  assert.equal(open[open.indexOf("--worktree") + 1], "folder:fixture");
+  assert.ok(open.includes("--focus"));
+});
+
+test("全屏标签页拒绝符号链接占位目标和缺失的工作区路径", async (t) => {
+  const id = seed(9);
+  const root = mkdtempSync(join(tmpdir(), "swarm-tab-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  edit(d => { d.paths = { ...d.paths, "folder:fixture": root }; });
+  t.after(() => edit(d => { delete d.paths; }));
+  let request;
+  activate({ panels: { handle: (_, fn) => (request = fn) } });
+  t.after(deactivate);
+  const { binding } = (await request({ action: "view", id })).members[0];
+  const dir = join(root, ".agent-swarm");
+  mkdirSync(dir);
+  const outside = join(root, "outside.swarm");
+  writeFileSync(outside, "keep\n");
+  symlinkSync(outside, join(dir, id + ".swarm"));
+  await assert.rejects(request({ action: "expand", id, binding, locale: "en" }), /link|regular file/);
+  assert.equal(readFileSync(outside, "utf8"), "keep\n");
+  rmSync(dir, { recursive: true });
+  edit(d => { delete d.paths; });
+  await assert.rejects(request({ action: "expand", id, binding, locale: "zh" }), /全屏标签页/);
 });
 
 test("并存安装按实际运行目录确定署名，旧键和其他来源只显示原始地址", async (t) => {

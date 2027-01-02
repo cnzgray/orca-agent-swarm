@@ -1,6 +1,6 @@
-import { createServer } from "node:http";
 import { createHash, randomBytes } from "node:crypto";
 import {
+  constants as fsConstants,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -15,7 +15,6 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
-import { once } from "node:events";
 import { openBoard, orca, selector, copyFor, language, pluginIdentity } from "./board.mjs";
 import { createPatrol } from "./patrol.mjs";
 
@@ -388,68 +387,6 @@ function applySkill(locale, mode, destinationId, token) {
   };
 }
 
-// A split is scoped to one run. Its bearer token stays out of HTTP requests' paths.
-export async function serve(id, request, getLocale = () => "en") {
-  const token = randomBytes(32).toString("hex");
-  const html = readFileSync(new URL("./panel.html", import.meta.url));
-  let origin, timer;
-  const server = createServer(async (req, res) => {
-    // Capture once, so a hot switch never mixes a response header and body.
-    const locale = language(getLocale());
-    const text = copyFor(locale);
-    res.setHeader("Content-Language", locale);
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("X-Frame-Options", "DENY");
-    res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader(
-      "Content-Security-Policy",
-      "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
-    );
-    if ("http://" + req.headers.host === origin) {
-      if (req.url === "/" && req.method === "GET") {
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        return res.end(html);
-      }
-      if (
-        req.url === "/board" &&
-        req.method === "POST" &&
-        req.headers.origin === origin &&
-        req.headers.authorization === "Bearer " + token
-      ) {
-        try {
-          let raw = "";
-          req.setEncoding("utf8");
-          for await (const part of req) {
-            raw += part;
-            if (raw.length > 30000) throw Error(text.tooLarge);
-          }
-          const { action, body, target, before, binding, layout } = JSON.parse(raw) ?? {};
-          if (!["view", "older", "tasks", "post", "focus", "layoutGet", "layoutSet"].includes(action)) throw Error(text.unavailable);
-          timer.refresh();
-          const value = await request({ action, id, body, target, before, binding, layout, locale });
-          // Even a custom view handler must not export sidebar-only preferences.
-          const result = action === "view" && value?.patrol
-            ? { ...value, patrol: undefined } : value;
-          return res
-            .writeHead(200, { "Content-Type": "application/json" })
-            .end(JSON.stringify(result));
-        } catch (e) {
-          return res.writeHead(400).end(e instanceof SyntaxError ? text.invalid : e.message);
-        }
-      }
-    }
-    res.writeHead(403).end();
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening").catch(() => {
-    throw Error(copyFor(getLocale()).server);
-  });
-  origin = "http://127.0.0.1:" + server.address().port;
-  timer = setTimeout(() => server.close(), 5 * 60 * 1000).unref();
-  server.once("close", () => clearTimeout(timer));
-  return { url: origin + "/#" + token, server };
-}
-
 // Each Run has its own key in Orca's plugin-private store. No paths, mail or
 // terminal details are persisted. Archive and patrol writes share a per-Run queue.
 function archives(storage) {
@@ -793,12 +730,40 @@ function affiliations(api) {
   }
   return { observe, associate, match };
 }
+const TAB_DIR = ".agent-swarm";
+const TAB_EXT = ".swarm";
+const EXPANDED_ACTIONS = ["view", "older", "tasks", "post", "focus", "layoutGet", "layoutSet", "locale"];
+const RUN_ID = /^run[_-][\w-]{1,240}$/;
+
+// A custom editor tab needs a file. Keep one self-ignored placeholder per Run;
+// the editor reads only its Run ID and never edits it.
+function writeTabPlaceholder(root, id, locale) {
+  const text = copyFor(locale);
+  const unsafe = (path) => Object.assign(Error(text.unsafe), { path });
+  const dir = join(root, TAB_DIR);
+  const look = (path) => lstatSync(path, { throwIfNoEntry: false });
+  const current = look(dir);
+  if (current && (current.isSymbolicLink() || !current.isDirectory())) throw unsafe(dir);
+  if (!current) mkdirSync(dir);
+  const put = (path, data) => {
+    const entry = look(path);
+    if (entry && (entry.isSymbolicLink() || !entry.isFile())) throw unsafe(path);
+    writeFileSync(path, data, {
+      mode: 0o644,
+      flag: fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC |
+        (fsConstants.O_NOFOLLOW ?? 0),
+    });
+  };
+  put(join(dir, ".gitignore"), "*\n");
+  put(join(dir, id + TAB_EXT), JSON.stringify({ run: id }) + "\n");
+  return `${TAB_DIR}/${id}${TAB_EXT}`;
+}
+
 export default function activate(api) {
   deactivate();
   const archive = archives(api.storage);
   const associations = affiliations(api);
   const boards = new Map();
-  const maps = new Map();
   const monitor = alertMonitor(api);
   const patrol = createPatrol(api.storage);
   const pending = new Map();
@@ -847,10 +812,8 @@ export default function activate(api) {
     clearInterval(polling);
     monitor.stop();
     patrol.stop();
-    for (const s of maps.values()) s.server.close();
   };
-  let theme;
-  let splitLocale = language(Intl.DateTimeFormat().resolvedOptions().locale);
+  let uiLocale = language(Intl.DateTimeFormat().resolvedOptions().locale);
   async function request({
     action,
     id,
@@ -865,23 +828,24 @@ export default function activate(api) {
     token,
     before,
     layout,
-    theme: panelTheme,
+    expanded,
     locale: requestedLocale,
-  }, split = false) {
+  }) {
     const locale = language(requestedLocale);
     if (stopped) throw Error(copyFor(locale).unavailable);
     const text = copyFor(locale);
+    if (expanded && !EXPANDED_ACTIONS.includes(action)) throw Error(text.unavailable);
     if (action === "skillSource") return skillSource(locale);
     if (action === "skillCheck") return checkSkills(locale);
     if (action === "skillInstall") return applySkill(locale, "install", destination, token);
     if (action === "skillRemove") return applySkill(locale, "remove", destination, token);
     if (action === "skillUpdate") return applySkill(locale, "update", destination, token);
-    if (action === "locale" || action === "split") splitLocale = locale;
-    if (action === "locale") return true;
+    if (action === "locale") {
+      uiLocale = locale;
+      return true;
+    }
     if (!boards.has(locale)) boards.set(locale, openBoard(locale));
     const b = boards.get(locale);
-    if (action === "theme" || action === "split") theme = panelTheme;
-    if (action === "theme") return true;
     if (action === "layoutGet" || action === "layoutSet") {
       if (typeof id !== "string" || !/^run[_-][\w-]{1,240}$/.test(id)) throw Error(text.missingRun);
       const key = "layout:" + id;
@@ -909,7 +873,7 @@ export default function activate(api) {
       return change(id, locale, () => archive.set(id, archived, locale));
     }
     if (action === "patrol") {
-      if (split || !api.host?.call || typeof enabled !== "boolean" || typeof id !== "string" ||
+      if (!api.host?.call || typeof enabled !== "boolean" || typeof id !== "string" ||
           !/^run[_-][\w-]{1,230}$/.test(id)) throw Error(text.invalid);
       return change(id, locale, async () => {
         if (enabled) {
@@ -930,7 +894,7 @@ export default function activate(api) {
     }
     if (action === "view") {
       const result = await b.view(id);
-      if (!split && api.host?.call) {
+      if (!expanded && api.host?.call) {
         try {
           await pending.get(id);
           const saved = await patrol.setting(id);
@@ -952,45 +916,26 @@ export default function activate(api) {
       if (!result.focus?.navigated) throw Error(text.focus);
       return true;
     }
-    if (action === "split") {
+    if (action === "expand") {
+      if (typeof id !== "string" || !RUN_ID.test(id)) throw Error(text.missingRun);
       const coordinator = await b.recipient(id, "run:" + id, binding);
-      if (!maps.has(id)) {
-        const map = await serve(
-          id,
-          async (params) => {
-            const result = await request(params, true);
-            if (params.action === "view") return { ...result, theme, locale: params.locale };
-            return result;
-          },
-          () => splitLocale,
-        );
-        maps.set(id, map);
-        map.server.on("close", () => maps.delete(id));
-      }
-      await orca(
-        locale,
-        "browser",
-        "tab",
-        "create",
-        "--url",
-        maps.get(id).url,
-        "--worktree",
-        selector(coordinator.workspace),
-        "--split",
-        "right",
-        "--focus",
-      );
+      const workspace = selector(coordinator.workspace);
+      const shown = await orca(locale, "worktree", "show", "--worktree", workspace);
+      const root = shown?.worktree?.path;
+      if (typeof root !== "string" || !isAbsolute(root)) throw Error(text.expand);
+      const relative = writeTabPlaceholder(root, id, locale);
+      await orca(locale, "file", "open", relative, "--worktree", workspace, "--focus");
       return true;
     }
     throw Error(text.unavailable);
   }
   api.panels?.handle("swarm", params => request(params));
   api.commands?.register("openSwarm", async () => {
-    await orca(splitLocale, "plugin", "open", pluginIdentity(splitLocale).pluginKey, "--panel", "swarm");
+    await orca(uiLocale, "plugin", "open", pluginIdentity(uiLocale).pluginKey, "--panel", "swarm");
   });
   if (api.host?.call) {
     async function check() {
-      const locale = splitLocale;
+      const locale = uiLocale;
       try {
         const { samples } = await directory(locale);
         if (!stopped) await patrol.scan(samples.filter(s => !pending.has(s.id)), boards.get(locale), locale);

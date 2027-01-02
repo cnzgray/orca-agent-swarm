@@ -1,7 +1,6 @@
 // Optional browser test with a disposable Chromium profile and synthetic native mail.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
 import { seed, clean } from "./sandbox.mjs";
 import activate, { deactivate } from "../worker.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -220,25 +219,37 @@ try {
   await page.evaluate(()=>seek(3));
   assert.match(await page.innerText("#gifRange"),/4 .*#1–4/);
   assert.match(await page.innerText("#gifResult"),/Content changed/);
-  const split = await browser.newPage();
-  split.setDefaultTimeout(5000);
-  split.on("pageerror",e=>errors.push(e.message));
-  await split.route("**/*",route => {
-    const req = route.request();
-    return req.method() === "POST" ? route.fulfill({json:bridge(req.postDataJSON())}) :
-      route.fulfill({path:"panel.html",contentType:"text/html"});
-  });
-  await split.goto("http://127.0.0.1:8765/#"+"a".repeat(64));
-  await split.click("#tab-network");
-  await split.waitForFunction(()=>positions.has("api"));
-  await split.click("#advancedToggle");
-  await split.click("#gifToggle");
-  await split.click("#generateGif");
-  const download = split.waitForEvent("download");
-  await split.click("#saveGif");
-  const file = await download;
-  assert.equal(file.suggestedFilename(),"swarm.gif");
-  assert.equal((await decode(split,[...readFileSync(await file.path())]))[0],frames);
+  const tab = await browser.newPage({viewport:{width:820,height:680}});
+  tab.setDefaultTimeout(5000);
+  tab.on("pageerror",e=>errors.push(e.message));
+  await tab.exposeFunction("editorBridge", bridge);
+  await tab.addInitScript(({ run }) => {
+    window.orca = {
+      locale: "en",
+      document: { get: async () => ({ version: 1, readOnly: false,
+        content: { kind: "text", text: JSON.stringify({ run }) } }) },
+      plugin: { request: (_, p) => window.editorBridge(p) },
+      on: () => ({ dispose() {} }),
+      host: { call: async (method, p) => {
+        if (method !== "files.saveAs") return { status: "cancelled" };
+        window.saved = { method, suggestedName: p.suggestedName, bytes: [...new Uint8Array(p.data)],
+          gesture: navigator.userActivation.isActive };
+        return { status: "saved" };
+      } },
+    };
+  }, { run: view.id });
+  await tab.goto(new URL("../panel.html", import.meta.url).href);
+  await tab.click("#tab-network");
+  await tab.waitForFunction(()=>positions.has("api"));
+  await tab.click("#advancedToggle");
+  await tab.click("#gifToggle");
+  await tab.click("#generateGif");
+  await tab.click("#saveGif");
+  const tabSaved = await tab.evaluate(() => window.saved);
+  assert.equal(tabSaved.method, "files.saveAs");
+  assert.equal(tabSaved.suggestedName, "swarm.gif");
+  assert.equal((await decode(tab, tabSaved.bytes))[0], frames);
+  await tab.close();
   // A historical Run can have messages and no registered workers. Never
   // project display-only endpoints into the recipient or profile controls.
   const detached = {

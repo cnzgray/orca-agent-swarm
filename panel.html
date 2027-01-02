@@ -332,9 +332,9 @@
       margin: 0;
       gap: 4px;
     }
-    .split header { position: absolute; top: 8px; align-self: flex-end; z-index: 1 }
-    .split header .grow { display: none }
-    .split #bar { padding-right: 72px }
+    .editor header { position: absolute; top: 8px; align-self: flex-end; z-index: 1 }
+    .editor header .grow { display: none }
+    .editor #bar { padding-right: 72px }
     #detail, #board, #network {
       flex: 1;
       min-height: 0;
@@ -739,7 +739,7 @@
       color: var(--quiet);
       text-wrap: balance;
     }
-    #back, #split, #refresh, #help {
+    #back, #expand, #refresh, #help {
       display: grid;
       place-items: center;
       padding: 0;
@@ -752,7 +752,7 @@
     header button svg { width: 16px; height: 16px }
     header button:enabled:hover { color: var(--fg); background: var(--soft) }
     #back { margin-left: -6px; color: var(--fg) }
-    #split { margin-left: auto }
+    #expand { margin-left: auto }
     @keyframes refresh-spin {
       to { transform: rotate(1turn); }
     }
@@ -842,9 +842,9 @@
     @media (max-width: 720px) {
       #bar { flex-direction: column; align-items: stretch; gap: 8px; padding-block: 8px }
       #tabs button { flex: 1; padding: 5px 2px }
-      .split #bar { padding-right: var(--pad) }
-      .split #bar .grow { margin-right: 42px }
-      .split header { top: 2px }
+      .editor #bar { padding-right: var(--pad) }
+      .editor #bar .grow { margin-right: 42px }
+      .editor header { top: 2px }
       #mailOptions { grid-template-columns: repeat(2, minmax(0, 1fr)) }
       .member { gap: 8px }
       .member .status { display: block; margin-left: 0 }
@@ -854,9 +854,9 @@
     <button id="back" hidden data-label="back">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
     </button><div class="grow"><strong id="heading">Swarm</strong><small id="resultCount" role="status"></small></div
-    ><button id="split" hidden data-label="split">
+    ><button id="expand" hidden data-label="expand">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M15 4v16M6 12h5m-2.5-2.5L11 12l-2.5 2.5"/>
+        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
       </svg>
     </button><button id="refresh" data-label="refresh">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -1194,7 +1194,7 @@
       manual: { zh: "手动安装与 CLI 检查", en: "Manual setup and CLI check" },
       cli: { zh: "在目标 Orca 终端中运行 <code>orca --version</code>，确认原生 CLI 可用。", en: "Run <code>orca --version</code> in the target Orca terminal to check the native CLI." },
       manualHelp: { zh: "确认没有同名冲突后，将整个 <code>skills/agent-swarm</code> 目录复制到客户端的技能目录，例如 <code>~/.agents/skills/</code>。也可将 <code>skills/agent-swarm/SKILL.md</code> 的绝对路径提供给当前会话，让它直接读取。", en: "Check for a name conflict before copying the entire <code>skills/agent-swarm</code> folder into your client’s skills directory, such as <code>~/.agents/skills/</code>. You can also give your session the absolute path to <code>skills/agent-swarm/SKILL.md</code>." },
-      split: { zh: "右侧展开", en: "Open right" },
+      expand: { zh: "全屏打开", en: "Open full tab" },
       range: { zh: "最近 200 封 · 发件人 → 收件人", en: "Last 200 · Sender → recipient" },
       recipient: { zh: "收件人", en: "Recipient" },
       choose: { zh: "请选择成员", en: "Choose a member" },
@@ -1274,7 +1274,8 @@
       online: { zh: "在线", en: "Online" },
       offlineHint: { zh: "成员已离线，历史仍可查看。", en: "Member offline. History remains available." },
       unknownHint: { zh: "暂时无法核实会话，请刷新后重试。", en: "Session unverified. Refresh to try again." },
-      splitHint: { zh: "需确认主控在线及其工作区才能展开。", en: "Opening a split requires a verified coordinator workspace." },
+      expandHint: { zh: "需确认主控在线及其工作区才能全屏打开。", en: "Opening a full tab requires a verified coordinator workspace." },
+      tabRun: { zh: "无法读取当前标签页的蜂巢，请从侧栏重新展开。", en: "Could not read this tab’s Swarm. Reopen it from the sidebar." },
       noRecipient: { zh: "暂无可核实的在线收件人", en: "No verified recipients online" },
       historyOnly: { zh: "所有成员均已离线，当前仅可查看历史。", en: "All members offline. History is read-only." },
       partialLive: { zh: "主控无法连接，仍可联系已核实的在线成员。", en: "Coordinator unavailable. Verified online members are still reachable." },
@@ -1407,7 +1408,6 @@
       gifOptions: { zh: "导出 GIF", en: "Export GIF" },
       generateGif: { zh: "生成 GIF", en: "Generate GIF" },
       gifSaved: { zh: "已保存", en: "Saved" },
-      gifRequested: { zh: "已请求下载", en: "Download requested" },
       gifCancelled: { zh: "已取消", en: "Cancelled" },
       gifPrivacy: { zh: "仅本地生成，含名称、编号和方向，不含正文或转述。", en: "Local only. Names, numbers and directions, no bodies or relays." },
       gifRange: { zh: "{n} 封", en: "{n} messages" },
@@ -1419,7 +1419,7 @@
       replay: { zh: "回放", en: "Replay" },
       replayAgain: { zh: "重播", en: "Play again" },
       noMail: { zh: "还没有邮件。选择收件人后即可发送。", en: "No messages yet. Choose a recipient to send one." },
-      lost: { zh: "连接中断，请从侧栏重新展开关系网。", en: "Connection lost. Reopen the graph from the sidebar." },
+      lost: { zh: "连接中断，请从侧栏重新打开。", en: "Connection lost. Reopen it from the sidebar." },
       copied: { zh: "已复制", en: "Copied" },
       selected: { zh: "已选中，请按 ⌘C 或 Ctrl+C", en: "Selected. Press ⌘C or Ctrl+C." },
       sending: { zh: "正在发送给 @{n}…", en: "Sending to @{n}…" },
@@ -1428,20 +1428,17 @@
       failed: { zh: "未确认发送给 @{n}", en: "Delivery to @{n} unconfirmed" },
       noHost: { zh: "请在 Orca 中打开此面板。", en: "Open this panel in Orca." },
     };
-    const split =
-      location.protocol === "http:" &&
-      location.hostname === "127.0.0.1" &&
-      /^#[a-f0-9]{64}$/.test(location.hash);
-    let id = split ? "current" : "",
+    const editor = !!window.orca?.document;
+    let id = "",
       selected = "coordinator",
       guide = false,
       epoch = 0,
       loading = -1,
       previous = "",
       data;
-    if (split) {
-      document.body.className = "split";
-      $("help").hidden = $("split").hidden = true;
+    if (editor) {
+      document.body.className = "editor";
+      $("help").hidden = $("expand").hidden = true;
     }
     let locale, languageVersion = 0;
     const t = (key, n) => messages[key][locale === "zh-CN" ? "zh" : "en"].replace("{n}", () => n);
@@ -1486,42 +1483,11 @@
         if (!initial && !guide) refresh();
         await rpc("locale");
       }
-      if (!initial) await rpc("theme", { theme: currentTheme() });
-    }
-    // Browser splits do not receive Orca's frame CSS variables.
-    const themeKeys = `background foreground card card-foreground primary primary-foreground
-      muted-foreground accent accent-foreground destructive border input ring radius font-sans font-mono`.split(/\s+/);
-    function currentTheme() {
-      const css = getComputedStyle(document.documentElement);
-      return {
-        mode: css.colorScheme,
-        values: themeKeys.map((key) => css.getPropertyValue('--orca-' + key)),
-      };
-    }
-    function applyTheme(theme) {
-      const root = document.documentElement;
-      root.style.colorScheme = theme.mode;
-      themeKeys.forEach((key, i) => root.style.setProperty('--orca-' + key, theme.values[i]));
     }
     async function rpc(action, params = {}) {
-      const payload = { action, id, locale, ...params };
-      if (!split && !window.orca?.plugin) throw Error(t("noHost"));
-      if (!split) return window.orca.plugin.request("swarm", payload, { timeoutMs: 110000 });
-      const version = languageVersion;
-      const r = await fetch("/board", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + location.hash.slice(1) },
-        body: JSON.stringify(payload),
-      });
-      const responseLocale = r.headers.get("Content-Language");
-      if (version === languageVersion && responseLocale) applyLocale(responseLocale);
-      if (!r.ok) throw Error(await r.text());
-      const result = await r.json();
-      if (action === "view") {
-        if (!responseLocale && version === languageVersion && result.locale) applyLocale(result.locale);
-        if (result.theme) applyTheme(result.theme);
-      }
-      return result;
+      const payload = { action, id, ...(editor && { expanded: true }), locale, ...params };
+      if (!window.orca?.plugin) throw Error(t("noHost"));
+      return window.orca.plugin.request("swarm", payload, { timeoutMs: 110000 });
     }
     function el(tag, text, cls) {
       const e = document.createElement(tag);
@@ -1541,7 +1507,7 @@
         await fn();
       } finally {
         control.removeAttribute("aria-busy");
-        control.disabled = control === $("split") && !canReceive(data?.members[0]);
+        control.disabled = control === $("expand") && !canReceive(data?.members[0]);
       }
     }
     async function guard(fn) {
@@ -1780,7 +1746,7 @@
         data = null;
         for (const key of ["title", "run", "graph", "who", "roster", "posts", "tasks", "meta", "segments", "summary", "detailError", "routes"])
           $(key).replaceChildren();
-        $("send").disabled = $("split").disabled = true;
+        $("send").disabled = $("expand").disabled = true;
       }
       id = next;
       if (guide && $("guide").contains(getSelection().anchorNode)) getSelection().removeAllRanges();
@@ -1789,13 +1755,13 @@
       $("notice").textContent = "";
       $("actionError").textContent = "";
       heading();
-      $("back").hidden = split || (!id && !guide);
+      $("back").hidden = editor || (!id && !guide);
       $("guide").hidden = !guide;
       $("refresh").hidden = guide;
       $("setup").open = $("npxInstall").open = $("aiInstall").open = false;
       for (const status of $("guide").querySelectorAll('[role="status"]')) status.textContent = "";
-      $("help").hidden = split || guide;
-      $("split").hidden = split || guide || !id;
+      $("help").hidden = editor || guide;
+      $("expand").hidden = editor || guide || !id;
       $("home").hidden = !!id || guide;
       $("detail").hidden = !id || guide;
       $("resultCount").hidden = $("home").hidden;
@@ -1840,7 +1806,7 @@
       }
     }
     async function setArchived(runId, archived) {
-      if (savingId || split || id || guide) return;
+      if (savingId || editor || id || guide) return;
       savingId = runId;
       updateRowButtons();
       try {
@@ -1902,7 +1868,7 @@
       for (const event of ["focus", "pointerdown", "mousedown"]) select.addEventListener(event, fill);
       select.onchange = () => {
         const projectKey = select.value || null;
-        if (savingId || split || id || guide) {
+        if (savingId || editor || id || guide) {
           select.value = manual ?? "";
           return;
         }
@@ -2937,17 +2903,8 @@
       gifControls();
       const suggestedName = "swarm.gif", mimeType = "image/gif";
       try {
-        if (split) {
-          const link = el("a");
-          link.download = suggestedName;
-          link.href = URL.createObjectURL(new Blob([job.buffer],{type:mimeType}));
-          link.click();
-          setTimeout(() => URL.revokeObjectURL(link.href),30000);
-          gifControls("gifRequested");
-        } else {
-          const result = await window.orca.host.call("files.saveAs",{suggestedName,mimeType,data:job.buffer.slice(0)});
-          if (gifJob === job) gifControls(result.status === "saved" ? "gifSaved" : "gifCancelled");
-        }
+        const result = await window.orca.host.call("files.saveAs",{suggestedName,mimeType,data:job.buffer.slice(0)});
+        if (gifJob === job) gifControls(result.status === "saved" ? "gifSaved" : "gifCancelled");
       } catch {
         if (gifJob === job) gifControls("gifFail");
       } finally {
@@ -3629,7 +3586,7 @@
     }
     // Called by the graph or attention list after detail() has bound the Run.
     window.openMail = ({pair, seq, name}) => guard(async () => {
-      if (!data || guide || (!split && data.id !== id)) return;
+      if (!data || guide || data.id !== id) return;
       clearMailFilters();
       if (pair) mailPair = pair;
       else if (name && !seq) mailMember.value = name;
@@ -3794,7 +3751,7 @@
       const unknown = prefs?.unavailable || typeof prefs?.enabled !== "boolean";
       const blocked = !online || !data?.historyComplete || prefs?.archived;
       const enabled = prefs?.enabled === true;
-      $("patrol").hidden = split || !prefs || (!enabled && !unknown && blocked && !write);
+      $("patrol").hidden = editor || !prefs || (!enabled && !unknown && blocked && !write);
       if ($("patrol").hidden) return;
       const state = write ? (write.done ? "patrolChecking" : "patrolSaving")
         : unknown ? "patrolUnavailable" : !enabled ? "patrolOff"
@@ -3809,7 +3766,7 @@
     }
     async function setPatrol(enabled) {
       const run = id, lead = data?.members[0], prefs = data?.patrol;
-      if (split || guide || !run || data?.id !== run || !prefs || patrolWrites.has(run)) return;
+      if (editor || guide || !run || data?.id !== run || !prefs || patrolWrites.has(run)) return;
       if (enabled && (prefs.enabled !== false || prefs.unavailable || prefs.archived ||
           !data.historyComplete || !patrolReady())) return renderPatrol();
       const write = { enabled, done: false };
@@ -3835,7 +3792,7 @@
     $("patrolEnabled").onchange = e => setPatrol(e.target.checked);
     $("patrolDisable").onclick = () => setPatrol(false);
     function detail(d) {
-      if (split ? data && d.id !== data.id : d.id !== id) throw Error(t("mismatch"));
+      if (d.id !== id) throw Error(t("mismatch"));
       rememberPosition();
       const prior = recipient();
       // A shifted window, or a formerly active task retiring beyond it, invalidates earlier pages.
@@ -3881,8 +3838,8 @@
       showTab(activeTab);
       $("detail").style.visibility = "";
       $("detail").inert = false;
-      $("split").disabled = !canReceive(d.members[0]) || $("split").hasAttribute("aria-busy");
-      $("split").title = canReceive(d.members[0]) ? t("split") : t("splitHint");
+      $("expand").disabled = !canReceive(d.members[0]) || $("expand").hasAttribute("aria-busy");
+      $("expand").title = canReceive(d.members[0]) ? t("expand") : t("expandHint");
       updateSend();
     }
     let sending = null, queuedRefresh = -1;
@@ -3927,7 +3884,7 @@
           previous = "failed";
           home({ ...directory, rows: directory.rows.map(row => ({ ...row, alerts: [{kind: "unknown"}] })) });
         }
-        report(split ? t("lost") : e);
+        report(editor ? t("lost") : e);
       } finally {
         if (ticket === loading) loading = -1;
         if (ticket === queuedRefresh && ticket === epoch) {
@@ -3966,8 +3923,8 @@
         }
       };
     }
-    $("split").onclick = () => guard(() => busy($("split"), () =>
-      rpc("split", { theme: currentTheme(), binding: data.members[0].binding })));
+    $("expand").onclick = () => guard(() => busy($("expand"), () =>
+      rpc("expand", { binding: data.members[0].binding })));
     $("form").onsubmit = async (e) => {
       e.preventDefault();
       const body = $("body").value.trim();
@@ -4002,7 +3959,7 @@
         }
       }
     };
-    if (!split && window.orca?.plugin) {
+    if (window.orca?.plugin) {
       window.orca.on?.("theme", () => guard(syncLocale));
       window.orca.on?.("workspace.changed", () => {
         if (guide || id) return;
@@ -4012,7 +3969,28 @@
       });
       guard(() => syncLocale(true));
     } else applyLocale(hostLocale());
-    navigate(id);
-    setInterval(refresh, 5000);
+    async function tabRun() {
+      try {
+        const doc = await window.orca.document.get();
+        if (doc?.content?.kind !== "text") return "";
+        const value = JSON.parse(doc.content.text);
+        return typeof value?.run === "string" && /^run[_-][\w-]{1,240}$/.test(value.run) ? value.run : "";
+      } catch {
+        return "";
+      }
+    }
+    (async () => {
+      if (editor) {
+        id = await tabRun();
+        if (!id) {
+          heading();
+          $("home").hidden = $("detail").hidden = true;
+          report(Error(t("tabRun")));
+          return;
+        }
+      }
+      navigate(id);
+      setInterval(refresh, 5000);
+    })();
   </script>
 </html>

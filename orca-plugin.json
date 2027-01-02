@@ -31,6 +31,15 @@
   "contributes": {
     "commands": [{ "id": "openSwarm", "title": "Open Agent Swarm" }],
     "statusBarItems": [{ "id": "pending", "text": "Swarm …", "icon": "bell", "command": "openSwarm" }],
+    "customEditors": [
+      {
+        "id": "swarm",
+        "title": "Swarm",
+        "extensions": [".swarm"],
+        "entry": "panel.html",
+        "priority": "default"
+      }
+    ],
     "panels": [
       {
         "id": "swarm",

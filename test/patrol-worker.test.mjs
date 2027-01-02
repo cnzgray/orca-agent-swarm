@@ -108,8 +108,8 @@ test("无面板冷启读取既有授权，异常扫描后重新计时，其他 R
   assert.equal(sends()[0][sends()[0].indexOf("--to")+1],"run:"+id);
 });
 
-test("归档、撤销、重绑、读取失败打断观察，拒绝伪造绑定，独立分屏禁止设置", async t => {
-  const {start,tick,rpc,sends,log,id,storage} = harness(t);
+test("归档、撤销、重绑、读取失败打断观察，拒绝伪造绑定，全屏标签页禁止设置", async t => {
+  const {start,tick,rpc,sends,id,storage} = harness(t);
   await start();
   const binding = (await rpc("view")).members[0].binding;
   const configure = (enabled,args) => rpc("patrol",{enabled,binding,...args});
@@ -118,14 +118,8 @@ test("归档、撤销、重绑、读取失败打断观察，拒绝伪造绑定�
   await Promise.all([configure(true),configure(false)]);
   assert.equal((await rpc("view")).patrol.enabled,false);
   await configure(true);
-  await rpc("split",{binding});
-  const browser = log().find(a => a[0] === "browser");
-  const {origin,hash} = new URL(browser[browser.indexOf("--url")+1]);
-  const split = action => fetch(origin+"/board",{method:"POST",
-    headers:{origin,authorization:"Bearer "+hash.slice(1)},
-    body:JSON.stringify({action,id,enabled:false,binding})});
-  assert.equal((await split("patrol")).status,400);
-  assert.equal("patrol" in await (await split("view")).json(),false);
+  await assert.rejects(rpc("patrol",{enabled:false,binding,expanded:true}), /unavailable/);
+  assert.equal("patrol" in await rpc("view",{expanded:true}),false);
   await tick(); await tick(90);
   await rpc("archive",{archived:true});
   assert.deepEqual((await rpc("view")).patrol,{enabled:true,paused:true,archived:true});

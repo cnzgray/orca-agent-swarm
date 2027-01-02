@@ -19,7 +19,10 @@ const names = ["original", "api", "review", "other"];
 const live = data.live ?? {};
 if (live.failure === command) reject("runtime_unavailable");
 const routes = {
-  "worktree show": () => ({ worktree: { id: data.identities?.[opt("--worktree")] } }),
+  "worktree show": () => ({ worktree: {
+    id: data.identities?.[opt("--worktree")],
+    path: data.paths?.[opt("--worktree")],
+  } }),
   "worktree ps": () => ({ worktrees: data.worktrees ?? [], truncated: !!data.truncatedWorktrees }),
   "repo list": () => ({ repos: data.repos ?? [] }),
   "orchestration run-list": () => {
@@ -79,7 +82,7 @@ const routes = {
     })),
   }),
   "terminal switch": () => ({ focus: { navigated: true } }),
-  "browser tab": () => ({ browserPageId: "fixture" }),
+  "file open": () => ({ opened: true }),
 };
 if (!routes[command]) reject("Unexpected " + command);
 console.log(JSON.stringify({ ok: true, result: routes[command]() }));

@@ -1,5 +1,4 @@
 // Optional smoke test with the same disposable browser setup as test/ui.mjs.
-import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { seed, clean, calls } from "./sandbox.mjs";
@@ -156,22 +155,31 @@ try {
     assert.deepEqual(errors, []);
     await page.close();
   }
-  const split = await browser.newPage();
+  const tab = await browser.newPage();
+  tab.setDefaultTimeout(4000);
   const actions = [];
-  await split.route("**/*", route => {
-    if (route.request().isNavigationRequest())
-      return route.fulfill({contentType:"text/html", body:readFileSync(url)});
-    const p = route.request().postDataJSON();
+  await tab.exposeFunction("tabBridge", async (p) => {
     actions.push(p.action);
-    return route.fulfill({json:{...view,patrol:{enabled:false}}});
+    return { ...view, patrol: { enabled: false } };
   });
-  await split.goto("http://127.0.0.1/#" + "a".repeat(64));
-  await split.locator("#title").waitFor();
-  await split.evaluate(async () => { await setPatrol(true); await setPatrol(false); });
-  assert.ok(await split.locator("#patrol").isHidden());
+  await tab.addInitScript(run => {
+    window.orca = {
+      locale: "en",
+      document: { get: async () => ({ version: 1, readOnly: false,
+        content: { kind: "text", text: JSON.stringify({ run }) } }) },
+      plugin: { request: (_, p) => window.tabBridge(p) },
+      on: () => ({ dispose() {} }),
+      host: { call: async () => ({ status: "cancelled" }) },
+    };
+  }, id);
+  await tab.goto(new URL("../panel.html", import.meta.url).href);
+  await tab.locator("#title").waitFor();
+  assert.ok(await tab.locator("#expand").isHidden());
+  await tab.evaluate(async () => { await setPatrol(true); await setPatrol(false); });
+  assert.ok(await tab.locator("#patrol").isHidden());
   assert.ok(!actions.includes("patrol"));
-  await split.close();
-  console.log("PASS patrol consent, stale reads, paused, failure, revocation, navigation and split");
+  await tab.close();
+  console.log("PASS patrol consent, stale reads, paused, failure, revocation, navigation and full tab");
   console.log("PASS narrow alerts, archived, approval, focus, mail link, zh/en");
 } finally {
   deactivate();

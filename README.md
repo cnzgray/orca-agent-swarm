@@ -71,7 +71,7 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** [Agent Swarm v0.7.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.7.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses `workspace:read` to list projects and follow workspace changes. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a browser pane.
+**Review the source and permissions first.** [Agent Swarm v0.7.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.7.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses `workspace:read` to list projects and follow workspace changes. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a full tab.
 
 ```sh
 orca plugin install cnzgray/orca-agent-swarm@v0.7.0 --json
@@ -103,13 +103,13 @@ orca plugin open PLUGIN_KEY --panel swarm --json
 
 **Handle alerts.** Click Swarm in the Orca status bar and expand **All pending** on the home screen. This includes archived swarms. Disconnections, blockers, decisions, approval requests and waiting terminals count toward the total. Unknown states appear separately. A waiting terminal may give no reason. Open a question to inspect and reply, or go to the session to investigate. Handle permissions only in the native session. The running worker scans every 30 seconds and on list refresh. The first scan is silent. New items generate a grouped notification. Check the sidebar directly if deduplication records cannot be stored reliably.
 
-**Background checks (off by default).** To remind the coordinator when work stalls, open the target swarm in the sidebar, expand **Overview → Background checks**, verify the coordinator and select **Allow automatic coordinator reminders**. Each Run has its own setting. A split cannot change it. **Reminders write native mail and may wake an agent and consume credits.** Closing the sidebar leaves checks running while the plugin worker is active. Clear the same checkbox to stop them.
+**Background checks (off by default).** To remind the coordinator when work stalls, open the target swarm in the sidebar, expand **Overview → Background checks**, verify the coordinator and select **Allow automatic coordinator reminders**. Each Run has its own setting. A full tab cannot change it. **Reminders write native mail and may wake an agent and consume credits.** Closing the sidebar leaves checks running while the plugin worker is active. Clear the same checkbox to stop them.
 
 The worker shares the 30-second scan. It looks for open tasks after all turns end, a turn ending without a final report, unresolved blockers, an offline owner or all tasks reported done without a later delivery marker. At least three quiet minutes must pass before a reminder can be sent. Each Run groups findings into at most one message per 15 minutes. The same unresolved item gets no periodic repeats. Automatic mail pauses for the whole Run if any active assignment needs approval or your decision, or a teammate is waiting or has unknown status. Reminders contain only preset text and assignment numbers, without original message bodies.
 
 Archiving pauses checks. Incomplete history or uncertainty about whether the coordinator can be woken prevents sending. If the binding changes, verify the new coordinator, then turn checks off and back on. If a change is unconfirmed, check the current setting again. If settings are unavailable, choose **Try turning checks off** and verify the result. Search the Board for `[stall] Agent Swarm Monitor` to review reminders. If a delivery marker is missing, confirm what was actually delivered before repeating any work.
 
-**Explore the four views.** Select a swarm in the sidebar. Choose **Open right** to use the same views in a wider pane. The Run title, participant count, messages loaded and start time stay visible as you switch views.
+**Explore the four views.** Select a swarm in the sidebar. Choose **Open full tab** to open an ordinary editor tab in the main window with the same four views. On first open, the plugin writes a `.agent-swarm/<Run ID>.swarm` placeholder in the verified coordinator workspace (the folder keeps its own `.gitignore` and the file stores only the Run ID), then Orca opens it in this plugin’s custom editor. The tab can be dragged, split or closed like any other, and reopened from the sidebar. The Run title, participant count, messages loaded and start time stay visible as you switch views.
 
 **Who counts as a participant?** The list and detail views count the entire Run, including the coordinator, members with no mail, historical registrations and addresses outside the roster. Mail sent from this installation or a valid coordinator relay includes **You** once. Incomplete history leaves the total unknown. Only verified online recipients on the current roster can receive mail.
 
@@ -135,17 +135,17 @@ Archiving pauses checks. Incomplete history or uncertainty about whether the coo
 
 **Export a GIF.** Choose the replay position and visible nodes, then open **Advanced → GIF** to check the message count and first and last message numbers. Only one of **GIF** and **View options** can be open at a time. The export covers up to the last 20 messages through this frame with both endpoints visible. Generation is disabled when only relays remain or no messages qualify. The file is generated locally and omits bodies and relays. Review visible names, message numbers and directions before sharing.
 
-Generating pauses playback. Collapsing the GIF controls keeps generation running. Once ready, choose save. The sidebar opens the host save dialog. In a split, check your browser after **Download requested**. Retry generation if it fails. If saving fails or you cancel the dialog, save again without regenerating. Changes to the layout or exported sequence require a new GIF.
+Generating pauses playback. Collapsing the GIF controls keeps generation running. Once ready, choose save. The sidebar and full tab both open the host save dialog. Retry generation if it fails. If saving fails or you cancel the dialog, save again without regenerating. Changes to the layout or exported sequence require a new GIF.
 
 **Coordinator terminal unbound.** The swarm and its history remain visible. With no verified recipient online, the header shows **Unbound · Read only**. Detachment alone counts as neither pending nor unknown and does not automatically bind another session.
 
-**Offline members.** Closed or disconnected terminals show **Offline**. Failed or incomplete lookups and unverified identities show **Unknown**. Neither allows messaging or focusing that member. History, archiving and restoring remain available. When the coordinator is unavailable, existing splits remain readable and other verified members are still reachable, but you cannot open a new split. The plugin rechecks the target before sending, focusing or opening a split. If a recipient disappears or the session changes, refresh and select again. Your draft stays with you and is never redirected automatically. Online does not guarantee the agent is ready.
+**Offline members.** Closed or disconnected terminals show **Offline**. Failed or incomplete lookups and unverified identities show **Unknown**. Neither allows messaging or focusing that member. History, archiving and restoring remain available. When the coordinator is unavailable, existing full tabs remain readable and other verified members are still reachable, but you cannot open a new full tab. The plugin rechecks the target before sending, focusing or opening a full tab. If a recipient disappears or the session changes, refresh and select again. Your draft stays with you and is never redirected automatically. Online does not guarantee the agent is ready.
 
 **You · Relayed by coordinator** marks a short summary of an instruction you gave the coordinator for this swarm. The Board and Graph show **You → Coordinator** separately from the actual **Coordinator → Teammate** assignment. The summary appears once even if several teammates receive work. It adds no mail or extra wake-up. Anyone who can read the Run’s mail can see the summary. It cannot verify your identity or grant permission.
 
 The coordinator puts the summary in the first necessary handoff, including an initial assignment. Without a handoff there is no relay. The Board shows it before the original message. Graph replay covers the latest 200. The coordinator skips sensitive content, questions that only seek information, notifications, launch prompts, panel messages, its own decisions and requests with unclear origins or Run targets. It never searches chat history to reconstruct requests.
 
-**Keep the split URL private.** Its fragment contains a bearer token for this Run. Anyone with the token and local access can read mail, send messages, focus sessions and save this Run’s layout. The server listens on `127.0.0.1` and closes after five minutes without authorized requests. Reopen the pane from the sidebar if it disconnects.
+**Full-tab files.** The placeholder under `.agent-swarm/` holds only the Run ID — no message bodies, tokens or layout. Its `.gitignore` keeps Git from tracking the folder. The tab talks to the worker through Orca’s plugin bridge and opens no local port. Closing the tab keeps the placeholder; delete `.agent-swarm/` manually when no longer needed, without affecting Runs, mail or background checks.
 
 <details>
 <summary>Agent Swarm v0.3.0 screenshots</summary>
@@ -160,7 +160,7 @@ The coordinator puts the summary in the first necessary handoff, including an in
 
 ## Data and history
 
-- The worker passes outgoing message bodies and split URLs as CLI arguments. Local process inspection or diagnostics may expose them. Hide the address bar in screenshots and redact logs before sharing.
+- The worker passes outgoing message bodies and workspace paths as CLI arguments. Local process inspection or diagnostics may expose them. Redact logs before sharing.
 - Archiving uses `storage:own` to keep preferences in the plugin’s private local storage across restarts. Each archived Run uses one key containing its ID with the value `true`. Restoring the Run removes that key. Orca 1.4.327 allows 1,024 keys per plugin. Per-Run layouts (names and coordinates) and alert deduplication digests also use private storage.
 - Orca stores Run mail. The sidebar reads marked, non-legacy Runs whose objectives start with `[orca-swarm] ` including the trailing space. This prefix and the registration subject `orca-swarm:member` are internal protocol fields preserved for existing swarms. Invoke the skill as `agent-swarm`. A Run view can include mail from all its mailboxes. Direct delivery gives no privacy guarantee within the Run. Keep secrets out of briefs and messages.
 - Panel messages use `plugin:PLUGIN_KEY` as their sender. A sender label alone cannot authenticate a person or authorize a new action. Only manually sent mail from the current plugin installation shows **You** as the sender. Messages from other installations and older sender addresses show the original address.
@@ -176,7 +176,7 @@ orca orchestration inbox --environment local --run R --full --limit 200 --json
 
 If a Run is missing, check the objective prefix and the active installation. If delivery fails, verify the terminal is still connected before retrying. When reporting a problem, include the Orca and plugin versions, installation method, steps and a redacted error. Remove tokens, paths, session identifiers and mail contents.
 
-For local checks run `npm test` and `orca plugin check . --json`. With Playwright and Chromium available, run `node test/ui.mjs`. Set `CHROMIUM` for the executable and `SHOTS` for optional screenshots. The browser tests simulate the host bridge. Verify desktop permissions, navigation and split layout separately.
+For local checks run `npm test` and `orca plugin check . --json`. With Playwright and Chromium available, run `node test/ui.mjs`. Set `CHROMIUM` for the executable and `SHOTS` for optional screenshots. The browser tests simulate the host bridge. Verify desktop permissions, navigation and full-tab layout separately.
 
 See the [native mail protocol](docs/native-cli.md#assignment-protocol) and the [community release checklist](docs/marketplace.md) (Chinese).
 

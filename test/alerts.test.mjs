@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { calls, clean, seed } from "./sandbox.mjs";
-import activate, { alertMonitor, alertRow, deactivate, serve } from "../worker.mjs";
+import activate, { alertMonitor, alertRow, deactivate } from "../worker.mjs";
 
 const member = { name: "api", address: "term_api", presence: "online", binding: "proof", state: "waiting" };
 function sample(id, m = member, items = [], historyComplete = true) {
@@ -64,7 +64,7 @@ test("首次静默，跨 Run 汇总，新事项合并，重启、查询失败和
   assert.equal(notices.length, 2);
 });
 
-test("分屏布局仅限当前 Run，限制输入，不开放全局、技能及文件操作", async t => {
+test("全屏标签页布局仅限当前 Run，限制输入，不开放全局、技能、归档及巡检", async t => {
   t.after(clean);
   const id = seed(), second = seed(2);
   const values = new Map();
@@ -81,19 +81,14 @@ test("分屏布局仅限当前 Run，限制输入，不开放全局、技能及�
   const { rows } = await request({ action: "list" });
   assert.equal(rows.length, 2);
   assert.ok(calls().every(args => ["run-list", "inbox", "list"].includes(args[1])));
-  const map = await serve(id, request);
-  t.after(() => map.server.close());
-  const { origin, hash } = new URL(map.url);
-  const call = (action, layout) => fetch(origin + "/board", {
-    method: "POST", headers: { origin, authorization: "Bearer " + hash.slice(1) },
-    body: JSON.stringify({ id: second, action, layout }),
-  });
+  const call = (action, params = {}) => request({ action, id: second, expanded: true, ...params });
   const layout = [["api", 0.5, 0.1]];
-  assert.equal((await call("layoutSet", layout)).status, 200);
-  assert.deepEqual(await (await call("layoutGet")).json(), { layout });
-  assert.deepEqual(await request({ action: "layoutGet", id: second }), { layout: [] });
+  assert.equal(await call("layoutSet", { layout }), true);
+  assert.deepEqual(await call("layoutGet"), { layout });
+  assert.deepEqual(await request({ action: "layoutGet", id }), { layout: [] });
   for (const invalid of [null, [["api", null, 1]], [["api", 0, 1.5]], Array(257).fill(layout[0])])
-    assert.equal((await call("layoutSet", invalid)).status, 400);
+    await assert.rejects(call("layoutSet", { layout: invalid }), /Invalid request/);
+  assert.equal(await call("locale", { locale: "zh" }), true);
   for (const action of ["list", "associate", "skillRemove", "gifSave", "archive", "patrol"])
-    assert.equal((await call(action)).status, 400);
+    await assert.rejects(call(action), /unavailable/);
 });

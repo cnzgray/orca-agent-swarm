@@ -381,7 +381,7 @@ test("托管清单绑定完整 pluginKey，其他并存安装不能接管或覆�
   assert.equal(after.targets.find((target) => target.id === "agents").state, "current");
 });
 
-test("目的地、凭据校验与分屏隔离均不触达本机技能目录", async (t) => {
+test("目的地与凭据校验均不触达本机技能目录", async (t) => {
   const home = tempHome(t);
   const request = startWorker(t);
   const checked = await request({ action: "skillCheck", locale: "en" });
@@ -400,20 +400,6 @@ test("目的地、凭据校验与分屏隔离均不触达本机技能目录", as
     request({ action: "skillInstall", destination: "agents", token: "0".repeat(64), locale: "zh" }),
     /过期/,
   );
-  assert.ok(!existsSync(join(home, ".agents")));
-
-  const map = await repoWorker.serve("run-1", request);
-  t.after(() => map.server.close());
-  const { origin, hash } = new URL(map.url);
-  for (const action of ["skillCheck", "skillInstall", "skillUpdate", "skillRemove"]) {
-    const response = await fetch(origin + "/board", {
-      method: "POST",
-      headers: { origin, authorization: "Bearer " + hash.slice(1) },
-      body: JSON.stringify({ action, destination: "agents", token }),
-    });
-    assert.equal(response.status, 400);
-    assert.match(await response.text(), /unavailable/);
-  }
   assert.ok(!existsSync(join(home, ".agents")));
 });
 
