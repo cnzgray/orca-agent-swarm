@@ -1,7 +1,7 @@
 // Run with the same disposable Playwright setup as ui.mjs.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { clean, edit, mail, seed } from "./sandbox.mjs";
@@ -156,7 +156,7 @@ try {
     d.mail = Object.fromEntries(d.runs.map(r => [r.id, []]));
     d.live = { terminals: [], agents: [] };
   });
-  for (const key of [...store.keys()]) if (key.startsWith("history:")) store.delete(key);
+  rmSync(join(root, "plugins-data"), { recursive: true, force: true });
   start();
   await page.reload();
   await page.locator("#emptyGroup").waitFor();

@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
  import { openBoard, orca, selector, copyFor, language, pluginIdentity } from "./board.mjs";
  import { createPatrol } from "./patrol.mjs";
- import { createHistoryArchive } from "./archive-store.mjs";
+ import { createHistoryArchive, HISTORY_FILE_NAME } from "./archive-store.mjs";
 
 // Only the sidebar may ask for a local installation path. Recheck the files on
 // demand so that a removed skill never yields a stale installation command.
@@ -570,18 +570,29 @@ function workspaceKeys(id) {
 function digest(parts) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex").slice(0, 32);
 }
+function userDataRoot(locale) {
+  const configured = process.env.ORCA_USER_DATA_PATH;
+  if (configured) return configured;
+  const plugins = dirname(dirname(pluginIdentity(locale).root));
+  return basename(plugins) === "plugins" ? dirname(plugins) : null;
+}
+function historyFilePath(locale) {
+  try {
+    const root = userDataRoot(locale);
+    if (!root) return null;
+    return join(root, "plugins-data", pluginIdentity(locale).pluginKey, HISTORY_FILE_NAME);
+  } catch {
+    return null;
+  }
+}
 // workspace.readContext identifies the focused folder but not its Bot's project.
 // Orca 1.4.329 keeps that relation in the active profile, not in bot.json
 // (skillProjects grants skill discovery only). Return only repository IDs.
 async function botProjects(folderId, locale) {
   let db;
   try {
-    let root = process.env.ORCA_USER_DATA_PATH;
-    if (!root) {
-      const plugins = dirname(dirname(pluginIdentity(locale).root));
-      if (basename(plugins) !== "plugins") return null;
-      root = dirname(plugins);
-    }
+    const root = userDataRoot(locale);
+    if (!root) return null;
     const { activeProfileId } = JSON.parse(readFileSync(join(root, "orca-profile-index.json"), "utf8"));
     if (typeof activeProfileId !== "string" || !/^[\w-]+$/.test(activeProfileId)) return null;
     const { DatabaseSync } = await import("node:sqlite");
@@ -780,7 +791,10 @@ function writeTabPlaceholder(root, id, locale) {
 
  export default function activate(api) {
    deactivate();
-   const historyArchive = createHistoryArchive(api.storage);
+   const historyArchive = createHistoryArchive({
+    file: historyFilePath("en"),
+    storage: api.storage,
+  });
    const archive = archives(api.storage, historyArchive);
    const associations = affiliations(api);
   const boards = new Map();

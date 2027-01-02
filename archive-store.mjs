@@ -1,16 +1,26 @@
 import { createHash } from "node:crypto";
-import { gzipSync, gunzipSync } from "node:zlib";
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname } from "node:path";
+import { gunzipSync } from "node:zlib";
 
-// Orca retires settled Runs a day after their last activity. Keep a compressed,
-// read-only snapshot of swarm Runs in plugin-private storage so history outlives
-// the native run. Each snapshot is gzip + base64 and split into value-sized chunks.
-export const HISTORY_INDEX_KEY = "history:index";
-export const HISTORY_CHUNK_PREFIX = "history:chunk:";
-export const HISTORY_BUDGET_BYTES = 4 * 1024 * 1024;
-const CHUNK_CHARS = 180 * 1024;
-const MAX_ENTRIES = 200;
-const MAX_DECODED = 32;
-const VERSION = 1;
+// Orca retires settled Runs a day after their last activity. Keep a real,
+// append-only JSONL archive of swarm Runs in plugin data so history is
+// readable with jq/rg and outlives native cleanup. Compaction bounds the file.
+export const HISTORY_FILE_NAME = "history.jsonl";
+export const HISTORY_FILE_MAX_BYTES = 32 * 1024 * 1024;
+
+const LEGACY_INDEX_KEY = "history:index";
+const LEGACY_CHUNK_PREFIX = "history:chunk:";
+const LEGACY_VERSION = 1;
+const MAX_LINE_BYTES = 1024 * 1024;
 
 const pick = (value, keys) => {
   const out = {};
@@ -64,66 +74,293 @@ export function historySignature(run, messages) {
   ]);
 }
 
-function validIndex(value) {
-  return (
-    value &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    value.version === VERSION &&
-    value.runs &&
-    typeof value.runs === "object" &&
-    !Array.isArray(value.runs)
-  );
+const timestamp = (value) => {
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? null : parsed;
+};
+
+function lastActivity(entry) {
+  let last = timestamp(entry.run?.updated_at) ?? timestamp(entry.run?.created_at) ?? 0;
+  for (const message of entry.messages.values()) {
+    const created = timestamp(message.created_at);
+    if (created !== null && created > last) last = created;
+  }
+  return last;
 }
 
-// The index carries Run titles and handles, so persist it compressed as well.
-export function encodeHistoryIndex(value) {
-  return {
-    v: VERSION,
-    d: gzipSync(Buffer.from(JSON.stringify(value), "utf8")).toString("base64"),
-  };
+function sortedMessages(entry) {
+  if (!entry.sorted) {
+    entry.sorted = [...entry.messages.values()].sort(
+      (a, b) =>
+        (Number(a.sequence) || 0) - (Number(b.sequence) || 0) ||
+        (timestamp(a.created_at) ?? 0) - (timestamp(b.created_at) ?? 0) ||
+        String(a.id).localeCompare(String(b.id)),
+    );
+  }
+  return entry.sorted;
 }
 
-export function decodeHistoryIndex(value) {
-  if (!value || typeof value !== "object" || value.v !== VERSION || typeof value.d !== "string")
+const runLine = (run, savedAt) => JSON.stringify({ kind: "run", savedAt, run });
+const messageLine = (runId, message, savedAt) =>
+  JSON.stringify({ kind: "message", savedAt, runId, message });
+
+function newEntry() {
+  return { run: null, messages: new Map(), savedAt: 0, signature: null, sorted: null };
+}
+
+function parseJsonl(text) {
+  const state = { runs: new Map() };
+  for (const line of text.split("\n")) {
+    if (!line.trim() || Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) continue;
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (row?.kind === "run" && row.run && typeof row.run.id === "string" && row.run.id) {
+      const entry = state.runs.get(row.run.id) ?? newEntry();
+      entry.run = compactRun(row.run);
+      entry.savedAt = Math.max(entry.savedAt, Number(row.savedAt) || 0);
+      state.runs.set(row.run.id, entry);
+    } else if (
+      row?.kind === "message" &&
+      typeof row.runId === "string" &&
+      row.runId &&
+      row.message &&
+      typeof row.message.id === "string"
+    ) {
+      const entry = state.runs.get(row.runId) ?? newEntry();
+      if (!entry.messages.has(row.message.id)) {
+        entry.messages.set(row.message.id, compactMessage(row.message));
+        entry.sorted = null;
+      }
+      entry.savedAt = Math.max(entry.savedAt, Number(row.savedAt) || 0);
+      state.runs.set(row.runId, entry);
+    }
+  }
+  return state;
+}
+
+function ensureDirectory(file) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+}
+
+function appendLines(file, lines) {
+  if (!lines.length) return;
+  ensureDirectory(file);
+  appendFileSync(file, lines.join("\n") + "\n", { mode: 0o600 });
+}
+
+function writeAtomically(file, text) {
+  ensureDirectory(file);
+  const temp = `${file}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    writeFileSync(temp, text, { mode: 0o600 });
+    renameSync(temp, file);
+  } catch (error) {
+    try {
+      rmSync(temp, { force: true });
+    } catch {
+      // Best effort cleanup; the original file remains untouched on failure.
+    }
+    throw error;
+  }
+}
+
+function decodeLegacyIndex(value) {
+  if (!value || typeof value !== "object" || value.v !== LEGACY_VERSION || typeof value.d !== "string")
     return null;
   try {
     const parsed = JSON.parse(gunzipSync(Buffer.from(value.d, "base64")).toString("utf8"));
-    return validIndex(parsed) ? parsed : null;
+    if (
+      parsed?.version !== LEGACY_VERSION ||
+      !parsed.runs ||
+      typeof parsed.runs !== "object" ||
+      Array.isArray(parsed.runs)
+    )
+      return null;
+    return parsed;
   } catch {
     return null;
   }
 }
 
-export function createHistoryArchive(storage) {
-  let index = null;
+export function createHistoryArchive(options = {}) {
+  const file = typeof options.file === "string" && options.file ? options.file : null;
+  const storage = options.storage ?? null;
+  const maxBytes =
+    Number.isFinite(options.maxBytes) && options.maxBytes > 0
+      ? Math.floor(options.maxBytes)
+      : HISTORY_FILE_MAX_BYTES;
+  let state = null;
   let loading = null;
-  let unavailable = false;
-  const decoded = new Map();
   let queue = Promise.resolve();
 
-  async function readIndex() {
-    if (index) return index;
+  function mergeSnapshot(active, run, messages, savedAt, signature) {
+    const cleanRun = compactRun(run);
+    if (!cleanRun.id) return false;
+    let entry = active.runs.get(cleanRun.id);
+    const known = entry?.messages ?? new Map();
+    const seen = new Set();
+    const fresh = [];
+    for (const raw of messages) {
+      const message = compactMessage(raw);
+      if (typeof message.id !== "string" || !message.id) continue;
+      if (known.has(message.id) || seen.has(message.id)) continue;
+      seen.add(message.id);
+      fresh.push(message);
+    }
+    const runChanged = !entry?.run || JSON.stringify(entry.run) !== JSON.stringify(cleanRun);
+    if (!runChanged && !fresh.length) {
+      if (entry) {
+        entry.signature = signature ?? historySignature(cleanRun, sortedMessages(entry));
+        entry.savedAt = Math.max(entry.savedAt, savedAt);
+      }
+      return false;
+    }
+    const lines = [];
+    if (runChanged) lines.push(runLine(cleanRun, savedAt));
+    for (const message of fresh) lines.push(messageLine(cleanRun.id, message, savedAt));
+    if (file) appendLines(file, lines);
+    if (!entry) {
+      entry = newEntry();
+      active.runs.set(cleanRun.id, entry);
+    }
+    entry.run = cleanRun;
+    for (const message of fresh) entry.messages.set(message.id, message);
+    entry.sorted = null;
+    entry.savedAt = savedAt;
+    entry.signature = signature ?? historySignature(cleanRun, sortedMessages(entry));
+    return true;
+  }
+
+  function compact(active) {
+    if (!file) return;
+    const entries = [...active.runs.values()]
+      .filter((entry) => entry.run && entry.run.id)
+      .sort((a, b) => lastActivity(b) - lastActivity(a));
+    if (!entries.length) return;
+    const kept = [];
+    let bytes = 0;
+    for (const entry of entries) {
+      const lines = [
+        runLine(entry.run, entry.savedAt || Date.now()),
+        ...sortedMessages(entry).map((message) =>
+          messageLine(entry.run.id, message, entry.savedAt || Date.now()),
+        ),
+      ];
+      const block = lines.join("\n") + "\n";
+      const size = Buffer.byteLength(block, "utf8");
+      if (kept.length > 0 && bytes + size > maxBytes) break;
+      kept.push({ entry, block, size });
+      bytes += size;
+    }
+    const ordered = kept.slice().sort((a, b) => lastActivity(a.entry) - lastActivity(b.entry));
+    writeAtomically(
+      file,
+      ordered.map((item) => item.block).join(""),
+    );
+    const next = new Map();
+    for (const item of kept) next.set(item.entry.run.id, item.entry);
+    active.runs = next;
+  }
+
+  function maybeCompact(active) {
+    if (!file) return;
+    try {
+      if (statSync(file).size <= maxBytes) return;
+    } catch {
+      return;
+    }
+    try {
+      compact(active);
+    } catch {
+      // Keep the appended archive valid; compaction retries on a later sync.
+    }
+  }
+
+  async function migrateLegacy(active) {
+    if (!storage || !file) return;
+    let rawIndex;
+    try {
+      rawIndex = await storage.get(LEGACY_INDEX_KEY);
+    } catch {
+      return;
+    }
+    if (rawIndex === undefined || rawIndex === null) return;
+    const index = decodeLegacyIndex(rawIndex);
+    if (!index) return;
+    let storageKeys = [];
+    try {
+      storageKeys = (await storage.keys()).filter(
+        (key) => key === LEGACY_INDEX_KEY || key.startsWith(LEGACY_CHUNK_PREFIX),
+      );
+    } catch {
+      storageKeys = [];
+    }
+    const snapshots = [];
+    let complete = true;
+    for (const [id, entry] of Object.entries(index.runs)) {
+      if (!entry?.run || typeof entry.hash !== "string" || !Number.isInteger(entry.chunks)) {
+        complete = false;
+        break;
+      }
+      try {
+        let encoded = "";
+        for (let i = 0; i < entry.chunks; i++) {
+          const chunk = await storage.get(`${LEGACY_CHUNK_PREFIX}${entry.hash}:${i}`);
+          if (typeof chunk !== "string") throw Error();
+          encoded += chunk;
+        }
+        const data = JSON.parse(gunzipSync(Buffer.from(encoded, "base64")).toString("utf8"));
+        if (
+          data?.v !== LEGACY_VERSION ||
+          data.run?.id !== id ||
+          !Array.isArray(data.messages)
+        )
+          throw Error();
+        snapshots.push(data);
+      } catch {
+        complete = false;
+        break;
+      }
+    }
+    if (!complete) return;
+    const savedAt = Date.now();
+    try {
+      for (const snapshot of snapshots) {
+        const messages = snapshot.messages.slice().sort((a, b) => (Number(a.sequence) || 0) - (Number(b.sequence) || 0));
+        mergeSnapshot(active, snapshot.run, messages, savedAt, undefined);
+      }
+    } catch {
+      // Keep legacy keys so the next activation can retry the migration.
+      return;
+    }
+    for (const key of storageKeys) {
+      try {
+        await storage.delete?.(key);
+      } catch {
+        // A leftover key is harmless; the next activation deduplicates it.
+      }
+    }
+  }
+
+  async function loadState() {
+    if (state) return state;
     if (loading) return loading;
     loading = (async () => {
-      try {
-        const value = await storage.get(HISTORY_INDEX_KEY);
-        const decodedIndex = value === undefined || value === null ? null : decodeHistoryIndex(value);
-        if (value === undefined || value === null) {
-          index = { version: VERSION, runs: {} };
-        } else if (decodedIndex) {
-          index = decodedIndex;
-        } else {
-          // Treat an unreadable or foreign index as unavailable instead of
-          // overwriting snapshots we cannot prove are gone.
-          unavailable = true;
-          index = { version: VERSION, runs: {} };
-        }
-      } catch {
-        unavailable = true;
-        index = { version: VERSION, runs: {} };
-      }
-      return index;
+     const active = parseJsonl(file ? readFileSyncSafe(file) : "");
+     await migrateLegacy(active);
+     if (file) {
+       try {
+         if (statSync(file).size > maxBytes) compact(active);
+       } catch {
+         // No file yet or unreadable; sync will report write failures.
+       }
+     }
+     state = active;
+     return active;
     })();
     try {
       return await loading;
@@ -132,181 +369,53 @@ export function createHistoryArchive(storage) {
     }
   }
 
-  function trimDecoded() {
-    while (decoded.size > MAX_DECODED) decoded.delete(decoded.keys().next().value);
-  }
-
   async function get(id) {
-    const held = await readIndex();
-    const entry = held.runs[id];
-    if (!entry || typeof entry.hash !== "string" || !Number.isInteger(entry.chunks)) return null;
-    const cached = decoded.get(id);
-    if (cached && cached.savedAt === entry.savedAt && cached.hash === entry.hash) {
-      decoded.delete(id);
-      decoded.set(id, cached);
-      return cached.data;
-    }
-    let encoded = "";
-    try {
-      for (let i = 0; i < entry.chunks; i++) {
-        const chunk = await storage.get(HISTORY_CHUNK_PREFIX + entry.hash + ":" + i);
-        if (typeof chunk !== "string") return null;
-        encoded += chunk;
-      }
-      const raw = gunzipSync(Buffer.from(encoded, "base64")).toString("utf8");
-      const data = JSON.parse(raw);
-      if (
-        data?.v !== VERSION ||
-        !data.run ||
-        data.run.id !== id ||
-        !Array.isArray(data.messages)
-      )
-        return null;
-      decoded.set(id, { savedAt: entry.savedAt, hash: entry.hash, data });
-      trimDecoded();
-      return data;
-    } catch {
-      return null;
-    }
+    if (!file) return null;
+    const active = await loadState();
+    const entry = active.runs.get(id);
+    if (!entry?.run) return null;
+    return { run: { ...entry.run }, messages: sortedMessages(entry) };
   }
 
   async function list() {
-    const held = await readIndex();
+    if (!file) return [];
+    const active = await loadState();
     const rows = [];
-    for (const [id, entry] of Object.entries(held.runs)) {
-      if (!entry?.run || entry.run.id !== id) continue;
+    for (const entry of active.runs.values()) {
+      if (!entry.run) continue;
       rows.push({ run: { ...entry.run }, savedAt: entry.savedAt });
     }
     return rows;
   }
 
   async function has(id) {
-    const held = await readIndex();
-    return Object.hasOwn(held.runs, id);
+    if (!file) return false;
+    const active = await loadState();
+    return !!active.runs.get(id)?.run;
   }
 
   function enqueue(operation) {
     const next = queue.then(operation, operation).catch(() => false);
-    queue = next.then(() => undefined, () => undefined);
+    queue = next.then(
+      () => undefined,
+      () => undefined,
+    );
     return next;
   }
 
-  function chunkKey(hash, i) {
-    return HISTORY_CHUNK_PREFIX + hash + ":" + i;
-  }
-
-  async function deleteChunks(hash, chunks) {
-    for (let i = 0; i < chunks; i++) {
-      try {
-        await storage.delete?.(chunkKey(hash, i));
-      } catch {
-        // Best effort; an orphan chunk only consumes space until the next sweep.
-      }
-    }
-  }
-
-  async function save(run, messages, signature) {
-    const held = await readIndex();
-    if (unavailable) return false;
-    const id = run.id;
-    const old = held.runs[id];
-    if (old?.signature === signature) return false;
-    const compact = {
-      v: VERSION,
-      run: compactRun(run),
-      messages: messages.map(compactMessage),
-    };
-    let encoded;
-    try {
-      encoded = gzipSync(Buffer.from(JSON.stringify(compact), "utf8")).toString("base64");
-    } catch {
-      return false;
-    }
-    if (encoded.length > HISTORY_BUDGET_BYTES) return false;
-    const chunks = Math.ceil(encoded.length / CHUNK_CHARS);
-    const bytes = encoded.length + 96;
-    const others = Object.entries(held.runs).filter(([rid]) => rid !== id);
-    let used = others.reduce((sum, [, entry]) => sum + (Number(entry?.bytes) || 0), 0);
-    const nextRuns = { ...held.runs };
-    delete nextRuns[id];
-    if (used + bytes > HISTORY_BUDGET_BYTES) {
-      const victims = others
-        .slice()
-        .sort((a, b) => (Number(a[1]?.savedAt) || 0) - (Number(b[1]?.savedAt) || 0));
-      for (const [rid, entry] of victims) {
-        if (used + bytes <= HISTORY_BUDGET_BYTES) break;
-        used -= Number(entry?.bytes) || 0;
-        delete nextRuns[rid];
-      }
-    }
-    if (used + bytes > HISTORY_BUDGET_BYTES) return false;
-    while (Object.keys(nextRuns).length >= MAX_ENTRIES) {
-      const oldest = Object.entries(nextRuns).sort(
-        (a, b) => (Number(a[1]?.savedAt) || 0) - (Number(b[1]?.savedAt) || 0),
-      )[0];
-      if (!oldest) break;
-      delete nextRuns[oldest[0]];
-    }
-    const hash = signature;
-    const savedAt = Date.now();
-    const nextRunsWithEntry = {
-      ...nextRuns,
-      [id]: {
-        run: compact.run,
-        count: compact.messages.length,
-        savedAt,
-        signature,
-        hash,
-        chunks,
-        bytes,
-      },
-    };
-    const nextIndex = { version: VERSION, runs: nextRunsWithEntry };
-    const storedIndex = encodeHistoryIndex(nextIndex);
-    if (Buffer.byteLength(JSON.stringify(storedIndex), "utf8") > 256 * 1024) return false;
-    const written = [];
-    try {
-      for (let i = 0; i < chunks; i++) {
-        const key = chunkKey(hash, i);
-        await storage.set(key, encoded.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS));
-        written.push(key);
-      }
-      await storage.set(HISTORY_INDEX_KEY, storedIndex);
-      index = nextIndex;
-      const removed = Object.keys(held.runs).filter((rid) => !Object.hasOwn(nextRunsWithEntry, rid));
-      const evictedOld = old && old.hash !== hash ? old : null;
-      // Cache the just-written snapshot so the next list does not re-read it.
-      decoded.set(id, {
-        savedAt: nextRunsWithEntry[id].savedAt,
-        hash,
-        data: compact,
-      });
-      trimDecoded();
-      if (evictedOld) await deleteChunks(evictedOld.hash, evictedOld.chunks);
-      for (const rid of removed) {
-        const entry = held.runs[rid];
-        decoded.delete(rid);
-        if (entry?.hash) await deleteChunks(entry.hash, entry.chunks);
-      }
-      return true;
-    } catch {
-      for (const key of written) {
-        try {
-          await storage.delete?.(key);
-        } catch {
-          // Ignore cleanup failure; the old index still points at old chunks.
-        }
-      }
-      return false;
-    }
-  }
-
   function sync(run, messages) {
-    if (!run?.id || !Array.isArray(messages)) return Promise.resolve(false);
-    const signature = historySignature(run, messages);
-    // Capture the current array; callers may reuse their cache objects.
-    const held = { run: { ...run }, messages: messages.slice() };
-    return enqueue(() => save(held.run, held.messages, signature));
+    if (!file || !run?.id || !Array.isArray(messages)) return Promise.resolve(false);
+    const heldRun = compactRun(run);
+    const heldMessages = messages.slice();
+    const signature = historySignature(heldRun, heldMessages);
+    return enqueue(async () => {
+      const active = await loadState();
+      const entry = active.runs.get(run.id);
+      if (entry?.signature === signature) return false;
+      const changed = mergeSnapshot(active, heldRun, heldMessages, Date.now(), signature);
+      if (changed) maybeCompact(active);
+      return changed;
+    });
   }
 
   return {
@@ -314,6 +423,17 @@ export function createHistoryArchive(storage) {
     list,
     has,
     sync,
-    idle: () => queue.then(() => undefined, () => undefined),
+    idle: () => queue.then(
+      () => undefined,
+      () => undefined,
+    ),
   };
+}
+
+function readFileSyncSafe(file) {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
 }
