@@ -16,7 +16,7 @@ Start where you discussed the plan. By default, your original Orca terminal coor
 
 ## Install the skill
 
-**Upgrading to v0.9.0?** Orca automatically retires settled Runs roughly 24 hours after their last activity, deleting their native Run, mail and tasks. The plugin now saves compressed history snapshots of active swarms in plugin-private storage, so they remain visible, searchable and archivable in read-only form after native cleanup. No permissions were added. The [skill](skills/agent-swarm/SKILL.md) content is unchanged, but its version marker follows the plugin, so the sidebar may offer an update; accept it when shown.
+**Upgrading to v0.10.0?** History snapshots now live in a real `history.jsonl` file in the plugin data directory (one JSON object per line, readable with `jq`/`rg`). Upgrading from v0.9.0 automatically migrates compressed snapshots to JSONL and removes the old key-value entries. The [skill](skills/agent-swarm/SKILL.md) content is unchanged, but its version marker follows the plugin, so the sidebar may offer an update; accept it when shown.
 
 Open **Help → Install the skill** in the sidebar. Configuration folders and PATH entries are detection hints. The version shown is the skill version. Verify discovery in the client. Codex, Gemini CLI and OMP share the target `~/.agents/skills/agent-swarm`. Claude Code uses `~/.claude/skills/agent-swarm`. OMP normally prefers `~/.omp/agent/skills/agent-swarm` and can disable shared skills. Check `filePath` with `omp skill list --json` in the target project. The sidebar leaves OMP’s native copy alone.
 
@@ -25,7 +25,7 @@ Recheck after upgrading the plugin. Choose install, update, remove or **Update a
 Without the sidebar, use Node.js 22.20 or later to install the published skill across projects for your user account. Select your client if prompted.
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.9.0 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.10.0 --skill agent-swarm -g --copy
 ```
 
 Under **Help → Install the skill**, expand **Install with npx** to see the command or **Ask your AI assistant** to copy a prompt asking your assistant to check the source and naming conflicts, then verify the installation without starting a swarm.
@@ -71,10 +71,10 @@ If context is missing, provide the **original Run ID** and target workspace. The
 
 ## Install the optional sidebar
 
-**Review the source and permissions first.** [Agent Swarm v0.9.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.9.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses `workspace:read` to list projects and follow workspace changes. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a full tab.
+**Review the source and permissions first.** [Agent Swarm v0.10.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.10.0) runs a `trusted-worker` with access to your account’s files and network resources. It uses `workspace:read` to list projects and follow workspace changes. It uses the Orca CLI to read Runs, mail and terminal status, send messages, focus sessions and open a full tab.
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.9.0 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.10.0 --json
 ```
 
 If Orca requests approval, verify the source, version, permissions and fingerprint before using the approval command it displays. Run `orca plugin list --json`, check the source and version in `result.plugins` and replace `PLUGIN_KEY` below with the matching entry’s full `pluginKey`.
@@ -162,7 +162,7 @@ The coordinator puts the summary in the first necessary handoff, including an in
 
 - The worker passes outgoing message bodies and workspace paths as CLI arguments. Local process inspection or diagnostics may expose them. Redact logs before sharing.
 - Archiving uses `storage:own` to keep preferences in the plugin’s private local storage across restarts. Each archived Run uses one key containing its ID with the value `true`. Restoring the Run removes that key. Orca 1.4.327 allows 1,024 keys per plugin. Per-Run layouts (names and coordinates) and alert deduplication digests also use private storage.
-- Orca’s hourly maintenance retires settled Runs 24 hours after their last activity, deleting the native Run, mail and tasks. The plugin automatically stores a compressed read-only snapshot of each swarm Run’s metadata and mail in plugin-private storage so history survives native cleanup. Snapshots capture up to the native 12,800-message read limit and share a 4 MB archive budget; the oldest snapshots are evicted when full. Local snapshots include Run titles, terminal addresses and mail bodies/subjects, are never uploaded, and still support the plugin’s Archive and Restore controls. Live native Runs remain preferred; local history is read-only and cannot send mail, focus terminals, open a full tab or enable background checks.
+- Orca’s hourly maintenance retires settled Runs 24 hours after their last activity, deleting the native Run, mail and tasks. The plugin automatically appends each swarm Run’s metadata and mail to a real `history.jsonl` file in the plugin data directory (on macOS `~/Library/Application Support/Orca/plugins-data/cnzgray.agent-swarm/history.jsonl`; one `{"kind":"run",...}` or `{"kind":"message",...}` JSON object per line, readable with `jq`/`rg`). History survives native cleanup in read-only form and captures up to the native 12,800-message read limit. Files over 32 MB are compacted by rewriting only the newest Runs and evicting the oldest. The local file includes Run titles, terminal addresses and mail bodies/subjects, is never uploaded, and still supports the plugin’s Archive and Restore controls. Live native Runs remain preferred; local history is read-only and cannot send mail, focus terminals, open a full tab or enable background checks. Upgrading from v0.9.0 automatically migrates compressed snapshots to JSONL and removes the old keys; uninstalling the plugin removes the whole plugin data directory.
 - Orca stores Run mail. The sidebar reads marked, non-legacy Runs whose objectives start with `[orca-swarm] ` including the trailing space. This prefix and the registration subject `orca-swarm:member` are internal protocol fields preserved for existing swarms. Invoke the skill as `agent-swarm`. A Run view can include mail from all its mailboxes. Direct delivery gives no privacy guarantee within the Run. Keep secrets out of briefs and messages.
 - Panel messages use `plugin:PLUGIN_KEY` as their sender. A sender label alone cannot authenticate a person or authorize a new action. Only manually sent mail from the current plugin installation shows **You** as the sender. Messages from other installations and older sender addresses show the original address.
 - To rebuild the roster, the worker reads up to 200, 800, 3,200 or 12,800 messages as needed. The first valid registration binds a name to a terminal within a Run. If the roster is incomplete, contact only the verified coordinator until the history can be checked.

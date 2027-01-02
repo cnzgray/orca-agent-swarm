@@ -16,7 +16,7 @@
 
 ## 安装技能
 
-**升级到 v0.9.0。** Orca 会在 Run 最后活动约 24 小时后自动清理已结算的 Run、邮件和任务。插件现在会自动把活跃蜂巢的历史压缩保存到插件私有存储；原生 Run 被清理后，仍可在侧栏中只读查看、搜索和归档。本次不新增权限；技能内容未变，但版本号随插件更新，侧栏可能提示更新[技能](skills/agent-swarm/SKILL.md)，按提示更新即可。
+**升级到 v0.10.0。** 历史快照改为直接写入插件数据目录下的真实 `history.jsonl`（每行一个 JSON 对象，可用 `jq`/`rg` 查看）。从 v0.9.0 升级时，旧的压缩快照会自动迁移到 JSONL 并清理旧键值。技能内容未变，但版本号随插件更新，侧栏可能提示更新[技能](skills/agent-swarm/SKILL.md)，按提示更新即可。
 
 在侧栏打开「帮助 → 安装 Skill」。配置目录或 PATH 只能提示本机可能有哪些客户端。页面显示的是技能版本，实际加载情况要在客户端核实。Codex、Gemini CLI 和 OMP 共用目标 `~/.agents/skills/agent-swarm`，Claude Code 使用 `~/.claude/skills/agent-swarm`。OMP 默认优先读取 `~/.omp/agent/skills/agent-swarm`，配置也可能禁用共享目录。请在目标项目运行 `omp skill list --json` 核对 `filePath`，侧栏不接管 OMP 原生副本。
 
@@ -25,7 +25,7 @@
 不使用侧栏时，可用 Node.js 22.20 或更高版本执行以下命令，为当前用户全局安装已发布的技能，供各项目使用。如有提示，请选择目标客户端。
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.9.0 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.10.0 --skill agent-swarm -g --copy
 ```
 
 在侧栏「帮助 → 安装 Skill」中，展开「用 npx 安装」查看安装命令，或展开「让 AI 安装」复制提示词，让助手核对来源和同名冲突，并在安装后验证技能，无需启动蜂巢。
@@ -71,10 +71,10 @@ npx skills add cnzgray/orca-agent-swarm@v0.9.0 --skill agent-swarm -g --copy
 
 ## 安装可选侧栏
 
-**先核对来源和权限。** [Agent Swarm v0.9.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.9.0) 通过 `trusted-worker` 以你的账户权限运行，可访问该账户能使用的文件和网络资源。插件使用 `workspace:read` 列出项目并跟随工作区切换，通过 Orca CLI 读取 Run、邮件和终端状态，发送邮件、定位会话及打开全屏标签页。
+**先核对来源和权限。** [Agent Swarm v0.10.0](https://github.com/cnzgray/orca-agent-swarm/tree/v0.10.0) 通过 `trusted-worker` 以你的账户权限运行，可访问该账户能使用的文件和网络资源。插件使用 `workspace:read` 列出项目并跟随工作区切换，通过 Orca CLI 读取 Run、邮件和终端状态，发送邮件、定位会话及打开全屏标签页。
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.9.0 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.10.0 --json
 ```
 
 若 Orca 要求审批，请核对来源、版本、权限和指纹，再使用当次显示的审批命令。运行 `orca plugin list --json`，在 `result.plugins` 中核对来源和版本，将下方 `PLUGIN_KEY` 替换为对应的完整 `pluginKey`。
@@ -163,7 +163,7 @@ Worker 共用 30 秒扫描。若全员回合结束仍有未完成任务、成员
 
 - Worker 通过 CLI 参数传递发信正文和工作区路径，本机进程检查或诊断信息可能显示这些内容。分享日志前请脱敏。
 - 归档通过 `storage:own` 将偏好保存在插件私有的本地存储中，重启后仍然生效。每个已归档的 Run 占用一个键，键中包含 Run ID，值为 `true`。恢复时删除对应的键。Orca 1.4.327 限制每个插件最多使用 1024 个键。布局按 Run 保存成员名和坐标，提醒去重另存摘要，两者也占用私有存储。
-- Orca 的小时维护任务会在 Run 最后活动 24 小时后退休已结算的 Run，删除原生 Run、邮件和任务。插件会自动把每个蜂巢 Run 的元数据和邮件压缩保存到插件私有存储，原生清理后仍保留只读历史。快照最多读取原生上限 12,800 封邮件；归档预算为 4 MB，超出时先淘汰最旧快照。本地快照包含 Run 标题、终端地址和邮件正文/主题，不会上传，也可继续使用插件归档与恢复。原生 Run 仍存在时优先使用实时数据；本地历史为只读，不能发信、定位终端、打开全屏标签页或开启后台巡检。
+- Orca 的小时维护任务会在 Run 最后活动 24 小时后退休已结算的 Run，删除原生 Run、邮件和任务。插件会自动把每个蜂巢 Run 的元数据和邮件直接追加写入插件数据目录下的 `history.jsonl`（macOS 为 `~/Library/Application Support/Orca/plugins-data/cnzgray.agent-swarm/history.jsonl`，每行一个 `{"kind":"run",...}` 或 `{"kind":"message",...}` JSON 对象，可直接用 `jq`/`rg` 查看）。原生清理后仍保留只读历史，最多读取原生上限 12,800 封邮件；文件超过 32 MB 时压缩重写，只保留最新蜂巢并淘汰最旧蜂巢。本地文件包含 Run 标题、终端地址和邮件正文/主题，不会上传，也可继续使用插件归档与恢复。原生 Run 仍存在时优先使用实时数据；本地历史为只读，不能发信、定位终端、打开全屏标签页或开启后台巡检。从 v0.9.0 升级时旧压缩快照会自动迁移到 JSONL 并删除旧键；卸载插件时 Orca 会删除整个插件数据目录。
 - Orca 保存 Run 邮件。侧栏读取目标以 `[orca-swarm] ` 开头且未标为 legacy 的 Run，右括号后有一个空格。此前缀与登记主题 `orca-swarm:member` 是为兼容已有蜂巢而保留的内部协议字段。技能调用名为 `agent-swarm`。同一 Run 下的各邮箱可汇总查看，定向投递不提供私密隔离。请勿在简报和邮件中写入密钥。
 - 面板使用 `plugin:PLUGIN_KEY` 署名。只有当前安装实例手动发送的邮件将发件人显示为「你」。其他安装实例和旧署名仍显示原始地址。署名不能证明用户身份或授权新操作。
 - 为恢复成员名单，Worker 按需将读取上限从 200 扩至 800、3200 和 12800。每个 Run 内首次有效登记绑定别名与终端。名单不完整时，先只联系已核实的主控，核对历史后再继续。
