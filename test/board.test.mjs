@@ -823,6 +823,7 @@ test("并存安装按实际运行目录确定署名，旧键和其他来源只�
     const file = join(root, "skills", "agent-swarm", "SKILL.md");
     mkdirSync(join(root, "skills", "agent-swarm"), { recursive: true });
     for (const name of [
+      "archive-store.mjs",
       "board.mjs",
       "patrol.mjs",
       "worker.mjs",

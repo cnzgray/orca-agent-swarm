@@ -33,7 +33,11 @@ const routes = {
       nextCursor: i + n < data.runs.length ? "opaque:" + (i + n) : null,
     };
   },
-  "orchestration run-show": () => ({ run: data.runs.find((r) => r.id === opt("--id")) }),
+  "orchestration run-show": () => {
+    const run = data.runs.find((r) => r.id === opt("--id"));
+    if (!run) return reject("run_not_found");
+    return { run };
+  },
   "orchestration inbox": () => {
     const n = Number(opt("--limit"));
     if (data.failAbove && n > data.failAbove) reject("history too large");

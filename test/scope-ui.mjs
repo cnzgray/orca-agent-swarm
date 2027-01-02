@@ -156,6 +156,8 @@ try {
     d.mail = Object.fromEntries(d.runs.map(r => [r.id, []]));
     d.live = { terminals: [], agents: [] };
   });
+  for (const key of [...store.keys()]) if (key.startsWith("history:")) store.delete(key);
+  start();
   await page.reload();
   await page.locator("#emptyGroup").waitFor();
   assert.equal(await scope.inputValue(), "project");

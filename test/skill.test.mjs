@@ -44,6 +44,7 @@ function startWorker(t, worker = repoWorker) {
 function pluginCopy(version, skill, publisher) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "swarm-skill-plugin-")));
   mkdirSync(join(root, "skills", "agent-swarm"), { recursive: true });
+  copyFileSync(new URL("../archive-store.mjs", import.meta.url), join(root, "archive-store.mjs"));
   copyFileSync(new URL("../board.mjs", import.meta.url), join(root, "board.mjs"));
   copyFileSync(new URL("../patrol.mjs", import.meta.url), join(root, "patrol.mjs"));
   copyFileSync(new URL("../worker.mjs", import.meta.url), join(root, "worker.mjs"));

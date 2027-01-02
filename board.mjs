@@ -157,7 +157,9 @@ export async function orca(locale, ...args) {
     if (typeof code !== "string" || !/^[a-z][a-z0-9_]*_[a-z0-9_]+$/i.test(code))
       throw Error(text.command);
     const reason = Object.hasOwn(text, code) ? text[code] : text.command;
-    throw Error(reason + " (" + code + ")");
+    const failure = Error(reason + " (" + code + ")");
+    failure.code = code;
+    throw failure;
   }
   return r.result;
 }
@@ -1080,16 +1082,79 @@ function project(r, history, sender) {
   };
 }
 
-export function openBoard(locale) {
-  const text = copyFor(locale);
-  const sender = "plugin:" + pluginIdentity(locale).pluginKey;
-  const native = (...args) => orca(locale, "orchestration", ...args, "--full");
-  async function run(id) {
-    if (typeof id !== "string" || !/^run[_-][\w-]+$/.test(id)) throw Error(text.missingRun);
-    const { run: r } = await native("run-show", "--id", id);
-    if (!isSwarm(r) || r.id !== id) throw Error(text.notFound);
-    return r;
-  }
+ export function openBoard(locale, historyArchive = null) {
+   const text = copyFor(locale);
+   const sender = "plugin:" + pluginIdentity(locale).pluginKey;
+   const native = (...args) => orca(locale, "orchestration", ...args, "--full");
+   async function run(id) {
+     if (typeof id !== "string" || !/^run[_-][\w-]+$/.test(id)) throw Error(text.missingRun);
+     try {
+       const { run: r } = await native("run-show", "--id", id);
+       if (!isSwarm(r) || r.id !== id) throw Error(text.notFound);
+       return r;
+     } catch (error) {
+       if (historyArchive && error?.code === "run_not_found") {
+         const snapshot = await historyArchive.get(id);
+         if (snapshot?.run?.id === id && isSwarm(snapshot.run))
+           return { ...snapshot.run, localArchive: true };
+       }
+       throw error;
+     }
+   }
+   function completeHistory(r, source) {
+     const messages = [...(source ?? [])].sort((a, b) => a.sequence - b.sequence);
+     const { members, unbound, directiveIds, carriers, tasks, assignments, reports, links } = roster(
+       r,
+       messages,
+       undefined,
+     );
+     const evidence = graphEvidence(r, messages, undefined);
+     const supervision = supervisorEvidence(r, messages, undefined);
+     const isDetached = detached(r);
+     const project = projectEvidence(
+       r,
+       messages,
+       undefined,
+       authoritativeCoordinator(members, evidence, isDetached),
+       isDetached,
+     );
+     const endpoints = endpointCounts(messages, undefined, sender);
+     let lastMail = null;
+     for (const m of messages) {
+       const created = timestamp(m.created_at);
+       if (created !== null && (lastMail === null || created > lastMail)) lastMail = created;
+     }
+     return {
+       messages: messages.slice(-200),
+       allMessages: messages,
+       carriers,
+       members,
+       tasks,
+       assignments,
+       reports,
+       links,
+       graphEvidence: evidence,
+       supervision,
+       projectEvidence: project,
+       endpoints,
+       hasRelay: directiveIds.size > 0,
+       lastMail,
+       count: messages.length,
+       historyComplete: true,
+       errors: [],
+     };
+   }
+   function readOnlyMembers(members) {
+     return members.map((m) => ({
+       ...m,
+       presence: "offline",
+       state: "offline",
+       binding: null,
+       workspace: null,
+       session: null,
+       agent: null,
+     }));
+   }
 
   // Only complete rosters are cached. Rebuild if the native Run changes or the last
   // observed message no longer overlaps the newest 200 (reset or a large burst).
@@ -1097,8 +1162,13 @@ export function openBoard(locale) {
   const olderCache = new Map();
   // JSON array serialization otherwise conflates a missing handle with null.
   const runKey = (r) => JSON.stringify([r.created_at, r.coordinator_handle, r.consumer_generation, detached(r)]);
-  async function history(r, verify = false, allowIncompleteBackoff = false) {
-    const key = runKey(r);
+   async function history(r, verify = false, allowIncompleteBackoff = false) {
+     if (r.localArchive) {
+       const snapshot = historyArchive ? await historyArchive.get(r.id) : null;
+       if (!snapshot) throw Error(text.notFound);
+       return completeHistory(r, snapshot.messages);
+     }
+     const key = runKey(r);
     const cached = cache.get(r.id);
     // Actions must re-read registrations, not rely on a cached positive binding.
     const prior = verify && !(allowIncompleteBackoff && cached?.incomplete) ? undefined : cached;
@@ -1262,14 +1332,14 @@ export function openBoard(locale) {
       : cached
         ? cached.full
         : h.historyComplete && h.count <= h.messages.length;
-    let windowLimit = cached?.limit ?? 200;
-    let below = available.filter((m) => m.sequence < before);
-    if (!full && below.length < 40) {
-      for (const limit of limits) {
-        if (limit <= windowLimit) continue;
-        let page;
-        try {
-          page = await native("inbox", "--run", r.id, "--limit", String(limit));
+     let windowLimit = cached?.limit ?? 200;
+     let below = available.filter((m) => m.sequence < before);
+     if (!r.localArchive && !full && below.length < 40) {
+       for (const limit of limits) {
+         if (limit <= windowLimit) continue;
+         let page;
+         try {
+           page = await native("inbox", "--run", r.id, "--limit", String(limit));
         } catch {
           break;
         }
@@ -1305,16 +1375,17 @@ export function openBoard(locale) {
       hasMore: below.length > 40 || (!full && before > 1),
     };
   }
-  async function tasks(id, before) {
-    if (!validBefore(before)) throw Error(text.invalid);
-    const r = await run(id);
-    const h = await history(r);
-    if (!h.historyComplete) return { tasks: [], hasMore: false };
-    const below = (h.tasks ?? []).filter((task) => task.assignedSeq < before);
-    const tasks = below.slice(-40).map(publicTask);
-    if (tasks.some(writes)) await externalConflicts(r, h, tasks, await liveSessions());
-    return { tasks, hasMore: below.length > 40 };
-  }
+   async function tasks(id, before) {
+     if (!validBefore(before)) throw Error(text.invalid);
+     const r = await run(id);
+     const h = await history(r);
+     if (!h.historyComplete) return { tasks: [], hasMore: false };
+     const below = (h.tasks ?? []).filter((task) => task.assignedSeq < before);
+     const tasks = below.slice(-40).map(publicTask);
+     if (!r.localArchive && tasks.some(writes))
+       await externalConflicts(r, h, tasks, await liveSessions());
+     return { tasks, hasMore: below.length > 40 };
+   }
   async function swarmRuns(requireComplete = false) {
     const runs = new Map(),
       cursors = new Set();
@@ -1334,30 +1405,56 @@ export function openBoard(locale) {
     } while (cursor);
     return runs;
   }
-  async function list(options = {}) {
-    const runs = await swarmRuns();
-    for (const id of cache.keys()) if (!runs.has(id)) cache.delete(id);
-    for (const id of olderCache.keys()) if (!runs.has(id)) olderCache.delete(id);
-    const rows = [];
-    const live = options.attention && runs.size ? await liveSessions() : null;
-    const queue = runs.values();
-    async function collect() {
-      for (const r of queue) {
-        const h = await history(r);
-        const row = summary(r, h, participantRows(h, displayRoutes(h, sender)));
-        if (live) row.attention = attentionFor(r, h, live);
-        if (options.inspect && live && !live.errors.length) {
-          const sample = inspectRun(r.id, h, row.attention.members);
-          if (sample) options.inspect(sample);
-        }
-        rows.push({ ...row, last: latest(row.created, timestamp(r.updated_at), h.lastMail) });
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(4, runs.size) }, collect));
-    return rows.sort(
-      (a, b) => (b.last ?? -Infinity) - (a.last ?? -Infinity) || a.id.localeCompare(b.id),
-    );
-  }
+   async function list(options = {}) {
+     const runs = await swarmRuns();
+     if (historyArchive) {
+       try {
+         for (const snapshot of await historyArchive.list()) {
+           const r = snapshot?.run;
+           if (r && !runs.has(r.id) && isSwarm(r)) runs.set(r.id, { ...r, localArchive: true });
+         }
+       } catch {
+         // The live list remains usable when saved history cannot be read.
+       }
+     }
+     for (const id of cache.keys()) if (!runs.has(id)) cache.delete(id);
+     for (const id of olderCache.keys()) if (!runs.has(id)) olderCache.delete(id);
+     const rows = [];
+     const live = options.attention && runs.size ? await liveSessions() : null;
+     const queue = runs.values();
+     async function collect() {
+       for (const r of queue) {
+         const h = await history(r);
+         const row = summary(r, h, participantRows(h, displayRoutes(h, sender)));
+         if (live) {
+           const attention = attentionFor(r, h, live);
+           if (r.localArchive) {
+             attention.members = readOnlyMembers(attention.members);
+             attention.items = [];
+             attention.archived = true;
+             attention.local = true;
+           }
+           row.attention = attention;
+         }
+         if (!r.localArchive && options.inspect && live && !live.errors.length) {
+           const sample = inspectRun(r.id, h, row.attention.members);
+           if (sample) options.inspect(sample);
+         }
+         if (!r.localArchive && options.capture && h.historyComplete) {
+           try {
+             options.capture({ run: r, messages: h.allMessages ?? h.messages });
+           } catch {
+             // Capture is best effort; it must never block the live list.
+           }
+         }
+         rows.push({ ...row, last: latest(row.created, timestamp(r.updated_at), h.lastMail) });
+       }
+     }
+     await Promise.all(Array.from({ length: Math.min(4, runs.size) }, collect));
+     return rows.sort(
+       (a, b) => (b.last ?? -Infinity) - (a.last ?? -Infinity) || a.id.localeCompare(b.id),
+     );
+   }
   // A missing handle is different from a duplicate, or from an incomplete listing.
   function indexByHandle(rows, key) {
     if (!rows) return null;
@@ -1488,22 +1585,29 @@ export function openBoard(locale) {
     return incomplete;
   }
 
-  async function view(id) {
-    const r = await run(id);
-    const [h, live] = await Promise.all([history(r), liveSessions()]);
-    const data = project(r, h, sender);
-    data.errors = [...h.errors, ...live.errors];
-    data.members = liveMembers(r, h, live);
-    const byName = new Map(data.members.map(m => [m.name, m]));
-    for (const task of data.tasks)
-      if (needsClosure(task, byName.get(task.name))) task.needsClosure = true;
-    data.workspace = data.members[0].workspace;
-    data.externalIncomplete = await externalConflicts(r, h, data.tasks, live);
-    return data;
-  }
-  async function recipient(id, target, binding) {
-    const r = await run(id);
-    const { members } = await history(r, true, true);
+   async function view(id) {
+     const r = await run(id);
+     const [h, live] = await Promise.all([history(r), liveSessions()]);
+     const data = project(r, h, sender);
+     data.errors = [...h.errors, ...live.errors];
+     data.members = liveMembers(r, h, live);
+     if (r.localArchive) {
+       data.members = readOnlyMembers(data.members);
+       data.localHistory = true;
+     }
+     const byName = new Map(data.members.map(m => [m.name, m]));
+     for (const task of data.tasks)
+       if (needsClosure(task, byName.get(task.name))) task.needsClosure = true;
+     data.workspace = data.members[0].workspace;
+     data.externalIncomplete = r.localArchive
+       ? []
+       : await externalConflicts(r, h, data.tasks, live);
+     return data;
+   }
+   async function recipient(id, target, binding) {
+     const r = await run(id);
+     if (r.localArchive) throw Error(text.offline);
+     const { members } = await history(r, true, true);
     const m = members.find((m) => m.address === target);
     if (!m) throw Error(text.recipient);
     const current = presence(r, m, await liveSessions());
@@ -1561,11 +1665,18 @@ export function openBoard(locale) {
       ...presence(r, m, live),
     }));
   }
-  async function attention(id, verify = false) {
-    const r = await run(id);
-    const [h, live] = await Promise.all([history(r, verify), liveSessions()]);
-    return attentionFor(r, h, live);
-  }
+   async function attention(id, verify = false) {
+     const r = await run(id);
+     const [h, live] = await Promise.all([history(r, verify), liveSessions()]);
+     const result = attentionFor(r, h, live);
+     if (r.localArchive) {
+       result.members = readOnlyMembers(result.members);
+       result.items = [];
+       result.archived = true;
+       result.local = true;
+     }
+     return result;
+   }
   function attentionFor(r, h, live) {
     const { historyComplete, tasks } = h;
     const members = liveMembers(r, h, live);

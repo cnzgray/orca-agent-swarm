@@ -15,8 +15,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
-import { openBoard, orca, selector, copyFor, language, pluginIdentity } from "./board.mjs";
-import { createPatrol } from "./patrol.mjs";
+ import { openBoard, orca, selector, copyFor, language, pluginIdentity } from "./board.mjs";
+ import { createPatrol } from "./patrol.mjs";
+ import { createHistoryArchive } from "./archive-store.mjs";
 
 // Only the sidebar may ask for a local installation path. Recheck the files on
 // demand so that a removed skill never yields a stale installation command.
@@ -389,8 +390,8 @@ function applySkill(locale, mode, destinationId, token) {
 
 // Each Run has its own key in Orca's plugin-private store. No paths, mail or
 // terminal details are persisted. Archive and patrol writes share a per-Run queue.
-function archives(storage) {
-  const key = (id) => "archived:" + id;
+ function archives(storage, historyArchive) {
+   const key = (id) => "archived:" + id;
   const failure = (locale) =>
     Error(
       locale === "zh-CN"
@@ -407,19 +408,36 @@ function archives(storage) {
       throw failure(locale);
     }
   }
-  async function update(id, archived, locale) {
-    const { run } = await orca(locale, "orchestration", "run-show", "--id", id, "--full");
-    if (run?.id !== id || run.legacy || !run.objective?.startsWith("[orca-swarm] "))
-      throw Error(copyFor(locale).notFound);
-    try {
-      if (archived) await storage.set(key(id), true);
-      else await storage.delete(key(id));
-    } catch {
-      throw failure(locale);
-    }
-    if ((await keys(locale)).has(key(id)) !== archived) throw failure(locale);
-    return { id, archived };
-  }
+   async function update(id, archived, locale) {
+     let valid = false;
+     let nativeError = null;
+     try {
+       const { run } = await orca(locale, "orchestration", "run-show", "--id", id, "--full");
+       valid = run?.id === id && !run.legacy && run.objective?.startsWith("[orca-swarm] ");
+     } catch (error) {
+       nativeError = error;
+     }
+     if (!valid) {
+       let local = false;
+       try {
+         local = !!(historyArchive && await historyArchive.has(id));
+       } catch {
+         local = false;
+       }
+       if (!local) {
+         if (nativeError && nativeError.code !== "run_not_found") throw nativeError;
+         throw Error(copyFor(locale).notFound);
+       }
+     }
+     try {
+       if (archived) await storage.set(key(id), true);
+       else await storage.delete(key(id));
+     } catch {
+       throw failure(locale);
+     }
+     if ((await keys(locale)).has(key(id)) !== archived) throw failure(locale);
+     return { id, archived };
+   }
   return {
     async list(rows, locale) {
       const stored = await keys(locale);
@@ -433,8 +451,9 @@ function archives(storage) {
 }
 
 // Keep member details in the worker. Only a current binding can navigate to a terminal.
-export function alertRow({ attention, ...row }) {
-  const items = [];
+ export function alertRow({ attention, ...row }) {
+   if (attention?.archived) return { ...row, coordinatorUnbound: false, alerts: [] };
+   const items = [];
   const add = (m, kind, seq = null) => items.push({
     kind, name: m?.name ?? null, seq,
     target: m?.presence === "online" ? m.address : null,
@@ -534,9 +553,9 @@ export function deactivate() {
   dispose = undefined;
 }
 
-function patrolReady(id, snapshot, binding) {
-  const lead = snapshot.members[0];
-  return snapshot.historyComplete === true && !snapshot.errors?.length && !!binding &&
+ function patrolReady(id, snapshot, binding) {
+   const lead = snapshot.members[0];
+   return !snapshot.local && snapshot.historyComplete === true && !snapshot.errors?.length && !!binding &&
     lead?.name === "coordinator" && lead.address === "run:" + id &&
     lead.presence === "online" && lead.binding === binding &&
     ["working", "waiting", "blocked", "done"].includes(lead.state);
@@ -759,10 +778,11 @@ function writeTabPlaceholder(root, id, locale) {
   return `${TAB_DIR}/${id}${TAB_EXT}`;
 }
 
-export default function activate(api) {
-  deactivate();
-  const archive = archives(api.storage);
-  const associations = affiliations(api);
+ export default function activate(api) {
+   deactivate();
+   const historyArchive = createHistoryArchive(api.storage);
+   const archive = archives(api.storage, historyArchive);
+   const associations = affiliations(api);
   const boards = new Map();
   const monitor = alertMonitor(api);
   const patrol = createPatrol(api.storage);
@@ -785,13 +805,19 @@ export default function activate(api) {
       if (pending.get(id) === next) pending.delete(id);
     }
   }
-  function directory(locale) {
-    if (stopped) throw Error(copyFor(locale).unavailable);
-    if (!boards.has(locale)) boards.set(locale, openBoard(locale));
-    if (scan) return scan.locale === locale ? scan.promise
-      : scan.promise.catch(() => {}).then(() => directory(locale));
-    const samples = [];
-    const promise = boards.get(locale).list({ attention: true, inspect: sample => samples.push(sample) })
+   function directory(locale) {
+     if (stopped) throw Error(copyFor(locale).unavailable);
+     if (!boards.has(locale)) boards.set(locale, openBoard(locale, historyArchive));
+     if (scan) return scan.locale === locale ? scan.promise
+       : scan.promise.catch(() => {}).then(() => directory(locale));
+     const samples = [];
+     const promise = boards.get(locale).list({
+       attention: true,
+       inspect: sample => samples.push(sample),
+       capture: snapshot => {
+         historyArchive.sync(snapshot.run, snapshot.messages).catch(() => {});
+       },
+     })
       .then(async rows => {
         await associations.observe(rows);
         return rows.map(row => ({ ...alertRow(row), projectEvidence: row.attention.projectEvidence }));
@@ -847,8 +873,8 @@ export default function activate(api) {
       uiLocale = locale;
       return true;
     }
-    if (!boards.has(locale)) boards.set(locale, openBoard(locale));
-    const b = boards.get(locale);
+   if (!boards.has(locale)) boards.set(locale, openBoard(locale, historyArchive));
+   const b = boards.get(locale);
     if (action === "layoutGet" || action === "layoutSet") {
       if (typeof id !== "string" || !/^run[_-][\w-]{1,240}$/.test(id)) throw Error(text.missingRun);
       const key = "layout:" + id;
