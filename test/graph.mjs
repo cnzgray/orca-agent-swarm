@@ -222,7 +222,8 @@ try {
   const tab = await browser.newPage({viewport:{width:820,height:680}});
   tab.setDefaultTimeout(5000);
   tab.on("pageerror",e=>errors.push(e.message));
-  await tab.exposeFunction("editorBridge", bridge);
+  await tab.exposeFunction("editorBridge",
+    p => p.action === "surface" ? "editor" : bridge(p));
   await tab.addInitScript(({ run }) => {
     window.orca = {
       locale: "en",

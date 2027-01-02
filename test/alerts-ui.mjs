@@ -159,6 +159,7 @@ try {
   tab.setDefaultTimeout(4000);
   const actions = [];
   await tab.exposeFunction("tabBridge", async (p) => {
+    if (p.action === "surface") return "editor";
     actions.push(p.action);
     return { ...view, patrol: { enabled: false } };
   });

@@ -830,11 +830,14 @@ export default function activate(api) {
     layout,
     expanded,
     locale: requestedLocale,
-  }) {
+  }, context) {
     const locale = language(requestedLocale);
     if (stopped) throw Error(copyFor(locale).unavailable);
     const text = copyFor(locale);
-    if (expanded && !EXPANDED_ACTIONS.includes(action)) throw Error(text.unavailable);
+    const surface = context?.panel?.surface === "editor" ? "editor" : "panel";
+    if (action === "surface") return surface;
+    if ((surface === "editor" || expanded) && !EXPANDED_ACTIONS.includes(action))
+      throw Error(text.unavailable);
     if (action === "skillSource") return skillSource(locale);
     if (action === "skillCheck") return checkSkills(locale);
     if (action === "skillInstall") return applySkill(locale, "install", destination, token);
@@ -929,7 +932,7 @@ export default function activate(api) {
     }
     throw Error(text.unavailable);
   }
-  api.panels?.handle("swarm", params => request(params));
+  api.panels?.handle("swarm", (params, context) => request(params, context));
   api.commands?.register("openSwarm", async () => {
     await orca(uiLocale, "plugin", "open", pluginIdentity(uiLocale).pluginKey, "--panel", "swarm");
   });

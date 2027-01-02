@@ -1428,18 +1428,14 @@
       failed: { zh: "未确认发送给 @{n}", en: "Delivery to @{n} unconfirmed" },
       noHost: { zh: "请在 Orca 中打开此面板。", en: "Open this panel in Orca." },
     };
-    const editor = !!window.orca?.document;
-    let id = "",
+    let editor = false,
+      id = "",
       selected = "coordinator",
       guide = false,
       epoch = 0,
       loading = -1,
       previous = "",
       data;
-    if (editor) {
-      document.body.className = "editor";
-      $("help").hidden = $("expand").hidden = true;
-    }
     let locale, languageVersion = 0;
     const t = (key, n) => messages[key][locale === "zh-CN" ? "zh" : "en"].replace("{n}", () => n);
     const stateLabel = state => Object.hasOwn(messages, state) ? t(state) : t("unknown");
@@ -1485,7 +1481,7 @@
       }
     }
     async function rpc(action, params = {}) {
-      const payload = { action, id, ...(editor && { expanded: true }), locale, ...params };
+      const payload = { action, id, locale, ...params };
       if (!window.orca?.plugin) throw Error(t("noHost"));
       return window.orca.plugin.request("swarm", payload, { timeoutMs: 110000 });
     }
@@ -3959,16 +3955,6 @@
         }
       }
     };
-    if (window.orca?.plugin) {
-      window.orca.on?.("theme", () => guard(syncLocale));
-      window.orca.on?.("workspace.changed", () => {
-        if (guide || id) return;
-        listVersion++;
-        if (loading === epoch) queuedRefresh = epoch;
-        else refresh();
-      });
-      guard(() => syncLocale(true));
-    } else applyLocale(hostLocale());
     async function tabRun() {
       try {
         const doc = await window.orca.document.get();
@@ -3980,6 +3966,27 @@
       }
     }
     (async () => {
+      if (window.orca?.plugin) {
+        try {
+          editor = (await rpc("surface")) === "editor";
+        } catch {
+          editor = false;
+        }
+      }
+      if (editor) {
+        document.body.className = "editor";
+        $("help").hidden = $("expand").hidden = true;
+      }
+      if (window.orca?.plugin) {
+        window.orca.on?.("theme", () => guard(syncLocale));
+        window.orca.on?.("workspace.changed", () => {
+          if (guide || id) return;
+          listVersion++;
+          if (loading === epoch) queuedRefresh = epoch;
+          else refresh();
+        });
+        guard(() => syncLocale(true));
+      } else applyLocale(hostLocale());
       if (editor) {
         id = await tabRun();
         if (!id) {

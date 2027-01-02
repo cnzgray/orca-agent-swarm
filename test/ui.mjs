@@ -132,7 +132,7 @@ try {
     target.on("pageerror", (e) => errors.push(e.message));
     await target.exposeFunction("editorBridge", async (params) => {
       if (editorFail && params.action === "view") throw Error("加载失败");
-      return request(params);
+      return request(params, { panel: { id: "tab", surface: "editor", contributionId: "swarm" } });
     });
     await target.addInitScript(({ run }) => {
       window.orca = {

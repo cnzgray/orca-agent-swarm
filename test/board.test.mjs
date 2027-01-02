@@ -1918,3 +1918,25 @@ test("跨区缓存增量发现冲突即失效，缺页时不可沿用旧登记",
   assert.equal((await openBoard("en").view(id)).historyComplete, false);
   await assert.rejects(board.recipient(id, member.address, member.binding));
 });
+
+test("Surface 由宿主上下文决定，标签页与侧栏的列表请求不混用", async (t) => {
+  seed(77);
+  const values = new Map();
+  let request;
+  activate({
+    panels: { handle: (_, fn) => (request = fn) },
+    storage: {
+      keys: async () => [...values.keys()],
+      get: async k => values.get(k),
+      set: async (k, v) => values.set(k, v),
+    },
+  });
+  t.after(deactivate);
+  const editor = { panel: { id: "tab", surface: "editor", contributionId: "swarm" } };
+  const panel = { panel: { id: "side", surface: "panel", contributionId: "swarm" } };
+  assert.equal(await request({ action: "surface" }, editor), "editor");
+  assert.equal(await request({ action: "surface" }, panel), "panel");
+  assert.equal(await request({ action: "surface" }), "panel");
+  await assert.rejects(request({ action: "list" }, editor), /unavailable/);
+  assert.ok(Array.isArray((await request({ action: "list" }, panel)).rows));
+});
