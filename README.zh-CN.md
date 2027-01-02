@@ -16,7 +16,7 @@
 
 ## 安装技能
 
-**升级到 v0.8.1。** 展开按钮改为在主窗口打开全屏标签页，不再启动本地分屏服务；首次展开会在主控工作区创建自忽略的 `.agent-swarm/` 占位目录。本次不新增权限，也无需重新安装[技能](skills/agent-swarm/SKILL.md)。0.8.0 的侧栏连接中断问题已修复。
+**升级到 v0.8.2。** 展开按钮改为在主窗口打开全屏标签页，不再启动本地分屏服务；首次展开会在主控工作区创建自忽略的 `.agent-swarm/` 占位目录。本次不新增权限，也无需重新安装[技能](skills/agent-swarm/SKILL.md)。0.8.0 的侧栏连接中断和 0.8.1 的全屏标签页初始化问题已修复。
 
 在侧栏打开「帮助 → 安装 Skill」。配置目录或 PATH 只能提示本机可能有哪些客户端。页面显示的是技能版本，实际加载情况要在客户端核实。Codex、Gemini CLI 和 OMP 共用目标 `~/.agents/skills/agent-swarm`，Claude Code 使用 `~/.claude/skills/agent-swarm`。OMP 默认优先读取 `~/.omp/agent/skills/agent-swarm`，配置也可能禁用共享目录。请在目标项目运行 `omp skill list --json` 核对 `filePath`，侧栏不接管 OMP 原生副本。
 
@@ -25,7 +25,7 @@
 不使用侧栏时，可用 Node.js 22.20 或更高版本执行以下命令，为当前用户全局安装已发布的技能，供各项目使用。如有提示，请选择目标客户端。
 
 ```sh
-npx skills add cnzgray/orca-agent-swarm@v0.8.1 --skill agent-swarm -g --copy
+npx skills add cnzgray/orca-agent-swarm@v0.8.2 --skill agent-swarm -g --copy
 ```
 
 在侧栏「帮助 → 安装 Skill」中，展开「用 npx 安装」查看安装命令，或展开「让 AI 安装」复制提示词，让助手核对来源和同名冲突，并在安装后验证技能，无需启动蜂巢。
@@ -71,10 +71,10 @@ npx skills add cnzgray/orca-agent-swarm@v0.8.1 --skill agent-swarm -g --copy
 
 ## 安装可选侧栏
 
-**先核对来源和权限。** [Agent Swarm v0.8.1](https://github.com/cnzgray/orca-agent-swarm/tree/v0.8.1) 通过 `trusted-worker` 以你的账户权限运行，可访问该账户能使用的文件和网络资源。插件使用 `workspace:read` 列出项目并跟随工作区切换，通过 Orca CLI 读取 Run、邮件和终端状态，发送邮件、定位会话及打开全屏标签页。
+**先核对来源和权限。** [Agent Swarm v0.8.2](https://github.com/cnzgray/orca-agent-swarm/tree/v0.8.2) 通过 `trusted-worker` 以你的账户权限运行，可访问该账户能使用的文件和网络资源。插件使用 `workspace:read` 列出项目并跟随工作区切换，通过 Orca CLI 读取 Run、邮件和终端状态，发送邮件、定位会话及打开全屏标签页。
 
 ```sh
-orca plugin install cnzgray/orca-agent-swarm@v0.8.1 --json
+orca plugin install cnzgray/orca-agent-swarm@v0.8.2 --json
 ```
 
 若 Orca 要求审批，请核对来源、版本、权限和指纹，再使用当次显示的审批命令。运行 `orca plugin list --json`，在 `result.plugins` 中核对来源和版本，将下方 `PLUGIN_KEY` 替换为对应的完整 `pluginKey`。
